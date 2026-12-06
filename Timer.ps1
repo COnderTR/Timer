@@ -3319,10 +3319,10 @@ function Get-ReleaseNotes([string]$Json, [string]$From, [string]$To, [string]$Fa
     # The notes of every release after $From up to $To, newest first ("Timer 6.2" + its lines).
     # $Fallback (the newest release's notes) is used when the list cannot be read.
     $clean = { param($t) ((([string]$t) -replace "`r", '' -replace '(?m)^#+\s*', '' -replace '\*\*', '').Trim()) }
-    $from = $null; $to = $null
-    [void][Version]::TryParse($From, [ref]$from)
-    if (-not $from) { $from = [Version]'0.0' }
-    if ($Json -and [Version]::TryParse($To, [ref]$to)) {
+    $vFrom = $null; $vTo = $null
+    [void][Version]::TryParse($From, [ref]$vFrom)
+    if (-not $vFrom) { $vFrom = [Version]'0.0' }
+    if ($Json -and [Version]::TryParse($To, [ref]$vTo)) {
         try {
             $rels = $Json | ConvertFrom-Json
             $list = @()
@@ -3330,7 +3330,7 @@ function Get-ReleaseNotes([string]$Json, [string]$From, [string]$To, [string]$Fa
                 if (-not $r -or $r.draft -or $r.prerelease) { continue }
                 $v = $null
                 if (-not [Version]::TryParse(([string]$r.tag_name).TrimStart('v', 'V'), [ref]$v)) { continue }
-                if ($v -gt $from -and $v -le $to) { $list += [pscustomobject]@{ V = $v; Text = ('Timer {0}' -f $v) + "`n" + (& $clean $r.body) } }
+                if ($v -gt $vFrom -and $v -le $vTo) { $list += [pscustomobject]@{ V = $v; Text = ('Timer {0}' -f $v) + "`n" + (& $clean $r.body) } }
             }
             if ($list.Count -gt 0) { return ((@($list | Sort-Object V -Descending | ForEach-Object { $_.Text }) -join "`n`n") -replace "`n", "`r`n") }
         } catch { }
@@ -4490,15 +4490,15 @@ in 2022, when I was 14.
 
 function Get-WhatsNewSince([string]$Text, [string]$From, [string]$To) {
     # The "WHAT'S NEW IN x" parts of the About text for the versions after $From up to $To (newest first)
-    $from = $null; $to = $null
-    if (-not [Version]::TryParse($From, [ref]$from)) { $from = [Version]'0.0' }
-    if (-not [Version]::TryParse($To, [ref]$to)) { return '' }
+    $vFrom = $null; $vTo = $null
+    if (-not [Version]::TryParse($From, [ref]$vFrom)) { $vFrom = [Version]'0.0' }
+    if (-not [Version]::TryParse($To, [ref]$vTo)) { return '' }
     $out = New-Object System.Collections.Generic.List[string]
     $cur = $null; $keep = $false
     foreach ($line in ($Text -split "`r?`n")) {
         if ($line -match "^WHAT'S NEW IN (\S+)\s*$") {
             $v = $null
-            $keep = [Version]::TryParse($Matches[1], [ref]$v) -and $v -gt $from -and $v -le $to
+            $keep = [Version]::TryParse($Matches[1], [ref]$v) -and $v -gt $vFrom -and $v -le $vTo
             if ($keep -and $out.Count -gt 0) { $out.Add('') }
         } elseif ($line -match '^CREDITS\s*$') { break }
         if ($keep -and $line.Trim()) { $out.Add($line) }
