@@ -3706,9 +3706,10 @@ function ConvertFrom-TimerArgs([string[]]$A) {
     $r = @{ Mode = ''; Seconds = -1; Clock = ''; Command = $null; Profile = ''; Mini = $false; Tray = $false; Errors = @() }
     if (-not $A) { return $r }
     for ($i = 0; $i -lt $A.Count; $i++) {
-        $a = ([string]$A[$i]).ToLower() -replace '^-{1,2}', '/'
+        # (not "$a": PowerShell names ignore case, $a would be $A)
+        $word = ([string]$A[$i]).ToLower() -replace '^-{1,2}', '/'
         $next = $(if ($i + 1 -lt $A.Count) { [string]$A[$i + 1] } else { '' })
-        switch ($a) {
+        switch ($word) {
             '/countdown' { $r.Mode = 'COUNTDOWN'; $r.Seconds = ConvertTo-Seconds $next; if ($r.Seconds -le 0) { $r.Errors += "countdown $next" }; $i++ }
             '/at'        { $r.Mode = 'CLOCK'; $r.Clock = $next; if ($next -notmatch '^\d{1,2}:\d{2}$') { $r.Errors += "at $next" }; $i++ }
             '/stopwatch' { $r.Mode = 'STOPWATCH' }
