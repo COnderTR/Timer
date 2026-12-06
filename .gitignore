@@ -1,0 +1,8 @@
+# Personal data created next to the program
+timer.json
+timer.json.bak
+profiles.json
+timer.log
+# Build output (Timer.exe is attached to each release)
+Timer.exe
+*.new
