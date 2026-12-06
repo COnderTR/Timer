@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 4.2 by CanOnder - PowerShell version
+#  Timer 4.3 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -67,6 +67,15 @@ namespace TimerApp {
                 if (state == 2 || state == 4 || state == 8) Bar().SetProgressValue(hwnd, done, total);
             } catch { }
         }
+        [DllImport("user32.dll")]
+        public static extern bool SetProcessDPIAware();
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+        // Dark or light title bar. 20 = Windows 10 2004+ and 11, 19 = Windows 10 1809-1909
+        public static void DarkTitle(IntPtr hwnd, bool dark) {
+            int v = dark ? 1 : 0;
+            try { if (DwmSetWindowAttribute(hwnd, 20, ref v, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref v, 4); } catch { }
+        }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }
@@ -75,13 +84,23 @@ namespace TimerApp {
     $script:HasNative = $true
 } catch { $script:HasNative = $false }
 
+# Sharp text on high-DPI screens (125%, 150%...): Windows must not stretch the window.
+# Sizes are then multiplied by $script:Scale (see S and New-Control).
+if ($script:HasNative) { try { [void][TimerApp.Native]::SetProcessDPIAware() } catch { } }
+$script:Scale = 1.0
+try {
+    $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    $script:Scale = $g.DpiX / 96.0
+    $g.Dispose()
+} catch { }
+
 # Own taskbar button with the Timer icon instead of the PowerShell icon.
 # (Timer.exe does not need this: there the process itself is Timer.)
 if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '4.2'
+$script:Version     = '4.3'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -91,6 +110,7 @@ $script:SettingsBak = Join-Path $script:Root 'timer.json.bak'
 $script:ProfileFile = Join-Path $script:Root 'profiles.json'
 # Updates come from the GitHub releases of this project
 $script:Repo        = 'COnderTR/Timer'
+$script:UpdateBusy  = $false
 # Old batch files are read in the OEM code page, like cmd does
 $script:Oem = [System.Text.Encoding]::GetEncoding(
     [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
@@ -184,6 +204,7 @@ en = @{
     updFailed = "Could not check for updates.`n`n{0}"
     updDownloading = 'Downloading Timer {0}...'
     updNoFile = 'The update file was not found in the release.'
+    updBadHash = 'The downloaded file does not match the release (SHA-256). It was not installed.'
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -265,6 +286,7 @@ tr = @{
     updFailed = "Güncellemeler denetlenemedi.`n`n{0}"
     updDownloading = 'Timer {0} indiriliyor...'
     updNoFile = 'Güncelleme dosyası sürümde bulunamadı.'
+    updBadHash = 'İndirilen dosya sürümle eşleşmiyor (SHA-256). Kurulmadı.'
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -346,6 +368,7 @@ de = @{
     updFailed = "Updates konnten nicht geprüft werden.`n`n{0}"
     updDownloading = 'Timer {0} wird heruntergeladen...'
     updNoFile = 'Die Update-Datei wurde im Release nicht gefunden.'
+    updBadHash = 'Die heruntergeladene Datei passt nicht zum Release (SHA-256). Sie wurde nicht installiert.'
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -427,6 +450,7 @@ ru = @{
     updFailed = "Не удалось проверить обновления.`n`n{0}"
     updDownloading = 'Загрузка Timer {0}...'
     updNoFile = 'Файл обновления не найден в релизе.'
+    updBadHash = 'Загруженный файл не совпадает с релизом (SHA-256). Он не установлен.'
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -508,6 +532,7 @@ zh = @{
     updFailed = "无法检查更新。`n`n{0}"
     updDownloading = '正在下载 Timer {0}...'
     updNoFile = '在发布中找不到更新文件。'
+    updBadHash = '下载的文件与发布版本不符（SHA-256），未安装。'
 }
 }
 
@@ -644,17 +669,17 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     $p.StartPosition = 'CenterScreen'
     $p.FormBorderStyle = 'FixedDialog'
     $p.MinimizeBox = $false; $p.MaximizeBox = $false
-    $p.ClientSize = New-Object System.Drawing.Size(380, 150)
+    $p.ClientSize = New-Object System.Drawing.Size((S 380), (S 150))
     $p.Icon = $script:AppIcon
     $p.Font = $form.Font
     $l = New-Object System.Windows.Forms.Label
     $l.Text = $Text
     $l.Font = New-Object System.Drawing.Font('Segoe UI', 11)
     $l.TextAlign = 'MiddleCenter'
-    $l.SetBounds(10, 10, 360, 88)
+    $l.SetBounds((S 10), (S 10), (S 360), (S 88))
     $b = New-Object System.Windows.Forms.Button
     $b.Text = (T 'ok')
-    $b.SetBounds(140, 106, 100, 32)
+    $b.SetBounds((S 140), (S 106), (S 100), (S 32))
     $b.Add_Click({ $this.FindForm().Close() })
     $p.Controls.AddRange(@($l, $b))
     $p.AcceptButton = $b
@@ -674,10 +699,15 @@ function Invoke-TimerCommand([string]$Command) {
         -WorkingDirectory $script:Root -WindowStyle Minimized
 }
 
+function S([double]$Value) {
+    # Pixels at 100% scale -> pixels on this screen
+    return [int][Math]::Round($Value * $script:Scale)
+}
+
 function New-Control($Type, $X, $Y, $W, $H, $Text) {
     $c = New-Object $Type
-    $c.Location = New-Object System.Drawing.Point($X, $Y)
-    $c.Size = New-Object System.Drawing.Size($W, $H)
+    $c.Location = New-Object System.Drawing.Point((S $X), (S $Y))
+    $c.Size = New-Object System.Drawing.Size((S $W), (S $H))
     if ($null -ne $Text) { $c.Text = $Text }
     return $c
 }
@@ -719,9 +749,14 @@ function Set-Palette {
     }
 }
 
+function Set-TitleTheme($f) {
+    if ($script:HasNative) { try { [TimerApp.Native]::DarkTitle($f.Handle, [bool]$script:Dark) } catch { } }
+}
+
 function Set-ControlTheme($c) {
     $p = $script:Pal
     $type = $c.GetType().Name
+    if ($c -is [System.Windows.Forms.Form]) { Set-TitleTheme $c }
     if ($type -match '^(TextBox|ComboBox|NumericUpDown|ListBox|DateTimePicker)$') {
         $c.BackColor = $p.Field; $c.ForeColor = $p.Fore
     } elseif ($type -eq 'Button') {
@@ -744,6 +779,8 @@ function Set-ControlTheme($c) {
 function Set-Theme {
     Set-Palette
     Set-ControlTheme $form
+    # The title bar repaints when the window is redrawn
+    if ($form.Visible) { $form.Width += 1; $form.Width -= 1 }
     # Controls with their own colors
     foreach ($l in @($lblKeys, $lblStatsNote, $lblLapHint) + $script:ToolHelp) { $l.ForeColor = $script:Pal.Muted }
     $btnDelete.ForeColor = $script:Pal.Danger
@@ -1022,6 +1059,13 @@ function Use-Settings($o) {
     } catch { }
 }
 
+function Request-Save {
+    # Saves half a second after the last change, so typing does not write the file on every key
+    if ($script:Loading -or -not $saveTimer) { return }
+    $saveTimer.Stop()
+    $saveTimer.Start()
+}
+
 function Restore-Settings {
     if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
     if (-not (Test-Path $script:SettingsBak)) { Show-Info (T 'noBackup'); return }
@@ -1041,7 +1085,7 @@ function Show-CmdHelper {
     $f.FormBorderStyle = 'FixedDialog'
     $f.MinimizeBox = $false; $f.MaximizeBox = $false
     $f.StartPosition = 'CenterParent'
-    $f.ClientSize = New-Object System.Drawing.Size(490, 380)
+    $f.ClientSize = New-Object System.Drawing.Size((S 490), (S 380))
     $f.Icon = $script:AppIcon
     $f.Font = $form.Font
 
@@ -1074,7 +1118,7 @@ function Show-CmdHelper {
     $cmbPower.SelectedIndex = 0
     $lblExtra = New-Control System.Windows.Forms.Label 320 221 80 20 (T 'extraSec')
     $nudExtra = New-Number 400 218 0 3600 60
-    $nudExtra.Width = 80
+    $nudExtra.Width = S 80
     $txtMsg = New-Control System.Windows.Forms.TextBox 185 254 295 24 (T 'defMsg')
     $f.Controls.AddRange(@($txtLink, $txtFile, $btnBrowse, $cmbKill, $cmbPower, $lblExtra, $nudExtra, $txtMsg))
 
@@ -1084,6 +1128,7 @@ function Show-CmdHelper {
     $cmbPower.Add_Enter({ $radios['power'].Checked = $true }.GetNewClosure())
     $nudExtra.Add_Enter({ $radios['power'].Checked = $true }.GetNewClosure())
     $txtMsg.Add_Enter({ $radios['msg'].Checked = $true }.GetNewClosure())
+    foreach ($tb in $txtLink, $txtFile, $txtMsg) { $tb.Add_MouseUp({ if ($this.SelectionLength -eq 0) { $this.SelectAll() } }) }
     $btnBrowse.Add_Click({
         $radios['file'].Checked = $true
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
@@ -1612,102 +1657,159 @@ function Remove-Timer {
     $form.Close()
 }
 
-function Get-Web {
-    # GitHub needs TLS 1.2 and a User-Agent
+function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock]$OnDone) {
+    # Runs $Work in a second PowerShell runspace, so the window never freezes.
+    # $OnDone runs on the window thread with ($result, $errorText).
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($Work.ToString())
+    foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
+    $job = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone }
+    $t = New-Object System.Windows.Forms.Timer
+    $t.Interval = 200
+    $t.Tag = $job
+    $t.Add_Tick({
+        param($sender, $e)
+        $j = $sender.Tag
+        if (-not $j.Handle.IsCompleted) { return }
+        $sender.Stop()
+        $sender.Dispose()
+        $result = $null; $err = $null
+        try {
+            $out = $j.PS.EndInvoke($j.Handle)
+            if ($j.PS.Streams.Error.Count -gt 0) { $err = [string]$j.PS.Streams.Error[0] }
+            elseif ($out.Count -gt 0) { $result = $out[$out.Count - 1] }
+        } catch { $err = $_.Exception.Message }
+        $j.PS.Dispose()
+        & $j.OnDone $result $err
+    })
+    $t.Start()
+}
+
+# Runs in the background runspace: downloads text or a file with a short timeout
+$script:WebWork = {
+    param([string]$Url, [string]$OutFile, [int]$TimeoutMs)
+    $ErrorActionPreference = 'Stop'
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
-    $wc = New-Object System.Net.WebClient
-    $wc.Headers.Add('User-Agent', 'Timer-by-CNDER')
-    $wc.Encoding = [System.Text.Encoding]::UTF8
-    return $wc
+    $req = [Net.HttpWebRequest]::Create($Url)
+    $req.UserAgent = 'Timer-by-CNDER'
+    $req.Timeout = $TimeoutMs
+    $req.ReadWriteTimeout = $TimeoutMs
+    $resp = $req.GetResponse()
+    try {
+        $stream = $resp.GetResponseStream()
+        $ms = New-Object IO.MemoryStream
+        $stream.CopyTo($ms)
+        $bytes = $ms.ToArray()
+    } finally { $resp.Close() }
+    if ($OutFile) { [IO.File]::WriteAllBytes($OutFile, $bytes); return $OutFile }
+    return [Text.Encoding]::UTF8.GetString($bytes)
+}
+
+function Get-FileSha256([string]$Path) {
+    # Get-FileHash needs PowerShell 4, this works on 3 too
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $fs = [IO.File]::OpenRead($Path)
+    try { $hash = $sha.ComputeHash($fs) } finally { $fs.Close(); $sha.Dispose() }
+    return (($hash | ForEach-Object { $_.ToString('x2') }) -join '')
 }
 
 function Test-Update([switch]$Manual) {
-    # Asks GitHub for the newest release and offers to install it
-    $form.Cursor = 'WaitCursor'
-    try {
-        $wc = Get-Web
-        $json = $wc.DownloadString("https://api.github.com/repos/$($script:Repo)/releases/latest")
-        $rel = $json | ConvertFrom-Json
-    } catch {
-        $form.Cursor = 'Default'
-        if ($Manual) { Show-Info (TF 'updFailed' $_.Exception.Message) }
-        return
+    # Asks GitHub for the newest release in the background and offers to install it
+    if ($script:UpdateBusy) { return }
+    $script:UpdateBusy = $true
+    $script:UpdateManual = [bool]$Manual
+    if ($Manual) { $btnUpdate.Enabled = $false }
+    Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases/latest", $null, 8000) {
+        param($json, $err)
+        $script:UpdateBusy = $false
+        $btnUpdate.Enabled = $true
+        $manual = $script:UpdateManual
+        if ($err -or -not $json) {
+            if ($manual) { Show-Info (TF 'updFailed' $err) }
+            return
+        }
+        try { $rel = $json | ConvertFrom-Json } catch { if ($manual) { Show-Info (TF 'updFailed' $_.Exception.Message) }; return }
+        $tag = ([string]$rel.tag_name).TrimStart('v', 'V')
+        $newVer = $null
+        if (-not [Version]::TryParse($tag, [ref]$newVer)) { return }
+        if ($newVer -le [Version]$script:Version) {
+            if ($manual) { Show-Info (TF 'updLatest' $script:Version) }
+            return
+        }
+        if ($script:State -ne 'idle') {
+            if ($manual) { Show-Info (T 'stopFirst') }
+            return
+        }
+        # Show the "What's new" part of the release notes
+        $notes = ([string]$rel.body) -replace "`r", ''
+        $i = $notes.IndexOf('## What')
+        if ($i -ge 0) { $notes = $notes.Substring($i) }
+        $notes = ($notes -replace '(?m)^#+\s*', '') -replace '\*\*', ''
+        if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
+        if (-not (Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim()))) { return }
+        Install-Update $rel $tag
     }
-    $form.Cursor = 'Default'
-    $tag = ([string]$rel.tag_name).TrimStart('v', 'V')
-    $newVer = $null
-    if (-not [Version]::TryParse($tag, [ref]$newVer)) { return }
-    if ($newVer -le [Version]$script:Version) {
-        if ($Manual) { Show-Info (TF 'updLatest' $script:Version) }
-        return
-    }
-    if ($script:State -ne 'idle') {
-        if ($Manual) { Show-Info (T 'stopFirst') }
-        return
-    }
-    # Show the "What's new" part of the release notes
-    $notes = ([string]$rel.body) -replace "`r", ''
-    $i = $notes.IndexOf('## What')
-    if ($i -ge 0) { $notes = $notes.Substring($i) }
-    $notes = ($notes -replace '(?m)^#+\s*', '') -replace '\*\*', ''
-    if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
-    if (-not (Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim()))) { return }
-    Install-Update $rel $tag
 }
 
 function Install-Update($Rel, [string]$Tag) {
     $isExe = [bool]$env:TIMER_EXE
     $want = $(if ($isExe) { 'Timer.exe' } else { 'Timer.ps1' })
-    $url = $null
-    foreach ($a in @($Rel.assets)) { if ($a.name -eq $want) { $url = $a.browser_download_url } }
-    if (-not $url -and -not $isExe) { $url = "https://raw.githubusercontent.com/$($script:Repo)/$($Rel.tag_name)/Timer.ps1" }
-    if (-not $url) { Show-Info (T 'updNoFile'); return }
+    $asset = $null
+    foreach ($a in @($Rel.assets)) { if ($a.name -eq $want) { $asset = $a } }
+    # The file must be on the release, with GitHub's SHA-256 digest to check it
+    if (-not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { Show-Info (T 'updNoFile'); return }
+    $expected = $Matches[1].ToLower()
+    $target = $(if ($isExe) { $env:TIMER_EXE } else { Join-Path $script:Root 'Timer.ps1' })
+    $new = $target + '.new'
 
+    $script:UpdateInfo = @{ IsExe = $isExe; Target = $target; New = $new; Expected = $expected; Tag = $Tag }
     $lblStatus.Text = TF 'updDownloading' $Tag
     $form.Cursor = 'WaitCursor'
-    [System.Windows.Forms.Application]::DoEvents()
-    try {
-        if ($isExe) {
-            $target = $env:TIMER_EXE
-            $new = $target + '.new'
-            (Get-Web).DownloadFile($url, $new)
-            if ((Get-Item -LiteralPath $new).Length -lt 10000) { throw 'The downloaded file is too small.' }
-            # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
-            $cmdFile = Join-Path $env:TEMP 'timer_update.cmd'
-            $lines = @(
-                '@echo off',
-                'set n=0',
-                ':wait',
-                'timeout /t 1 /nobreak >nul',
-                'set /a n+=1',
-                ('move /y "{0}" "{1}" >nul 2>&1 && goto done' -f $new, $target),
-                'if %n% lss 30 goto wait',
-                'exit /b',
-                ':done',
-                ('start "" "{0}"' -f $target),
-                'del "%~f0"')
-            [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
-            Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
-        } else {
-            $target = Join-Path $script:Root 'Timer.ps1'
-            $text = (Get-Web).DownloadString($url)
-            if ($text.Length -lt 10000 -or $text -notmatch 'Timer') { throw 'The downloaded file is not valid.' }
-            # UTF-8 with BOM, so Windows PowerShell reads the other languages right
-            [IO.File]::WriteAllText($target, $text.TrimStart([char]0xFEFF), (New-Object System.Text.UTF8Encoding($true)))
-            $bat = Join-Path $script:Root 'Timer.bat'
-            if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
-            else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$target`"" }
-        }
-    } catch {
+    $btnUpdate.Enabled = $false
+    Start-Background $script:WebWork @([string]$asset.browser_download_url, $new, 30000) {
+        param($file, $err)
         $form.Cursor = 'Default'
-        $lblStatus.Text = T 'ready'
-        Show-Info (TF 'updFailed' $_.Exception.Message)
-        return
+        $btnUpdate.Enabled = $true
+        $u = $script:UpdateInfo
+        try {
+            if ($err) { throw $err }
+            # A broken or half-downloaded file is never used
+            $actual = Get-FileSha256 $u.New
+            if ($actual -ne $u.Expected) { throw (T 'updBadHash') }
+            if ($u.IsExe) {
+                # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
+                $cmdFile = Join-Path $env:TEMP 'timer_update.cmd'
+                $lines = @(
+                    '@echo off',
+                    'set n=0',
+                    ':wait',
+                    'timeout /t 1 /nobreak >nul',
+                    'set /a n+=1',
+                    ('move /y "{0}" "{1}" >nul 2>&1 && goto done' -f $u.New, $u.Target),
+                    'if %n% lss 30 goto wait',
+                    'exit /b',
+                    ':done',
+                    ('start "" "{0}"' -f $u.Target),
+                    'del "%~f0"')
+                [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
+                Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
+            } else {
+                Move-Item -LiteralPath $u.New -Destination $u.Target -Force
+                $bat = Join-Path $script:Root 'Timer.bat'
+                if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
+                else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$($u.Target)`"" }
+            }
+        } catch {
+            Remove-Item -LiteralPath $u.New -Force -ErrorAction SilentlyContinue
+            $lblStatus.Text = T 'ready'
+            Show-Info (TF 'updFailed' $_.Exception.Message)
+            return
+        }
+        Write-TimerLog "UPDATE to $($u.Tag)"
+        Save-Settings
+        $script:Deleted = $true   # close without questions
+        $form.Close()
     }
-    Write-TimerLog "UPDATE to $Tag"
-    Save-Settings
-    $script:Deleted = $true   # close without questions
-    $form.Close()
 }
 
 function Remove-OldFiles {
@@ -1743,7 +1845,8 @@ elseif ($env:TIMER_EXE -and (Test-Path $env:TIMER_EXE)) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Timer $($script:Version) by CanOnder"
-$form.ClientSize = New-Object System.Drawing.Size(490, 620)
+$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 620))
+$form.AutoScaleMode = 'None'   # sizes are scaled by S
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -1793,15 +1896,15 @@ $lblClockHint = New-Control System.Windows.Forms.Label 105 11 330 40 ''
 $pnlClock.Controls.AddRange(@($dtClock, $lblClockHint))
 
 $pnlPomo = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
-$nudWork   = New-Number 5 26 1 999 25
-$nudBreak  = New-Number 115 26 1 999 5
-$nudLong   = New-Number 225 26 1 999 15
-$nudRounds = New-Number 335 26 0 999 4
-$lblWork   = New-Control System.Windows.Forms.Label 5 4 108 20 ''
-$lblBreak  = New-Control System.Windows.Forms.Label 115 4 108 20 ''
-$lblLong   = New-Control System.Windows.Forms.Label 225 4 108 20 ''
-$lblRounds = New-Control System.Windows.Forms.Label 335 4 105 20 ''
-foreach ($l in $lblWork, $lblBreak, $lblLong, $lblRounds) { $l.AutoEllipsis = $true }
+$nudWork   = New-Number 5 38 1 999 25
+$nudBreak  = New-Number 115 38 1 999 5
+$nudLong   = New-Number 225 38 1 999 15
+$nudRounds = New-Number 335 38 0 999 4
+# Two lines high, so long translations wrap instead of being cut
+$lblWork   = New-Control System.Windows.Forms.Label 5 2 108 34 ''
+$lblBreak  = New-Control System.Windows.Forms.Label 115 2 108 34 ''
+$lblLong   = New-Control System.Windows.Forms.Label 225 2 108 34 ''
+$lblRounds = New-Control System.Windows.Forms.Label 335 2 105 34 ''
 $pnlPomo.Controls.AddRange(@($lblWork, $nudWork, $lblBreak, $nudBreak, $lblLong, $nudLong, $lblRounds, $nudRounds))
 
 $pnlStopwatch = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
@@ -1950,6 +2053,15 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 4.3
+- Added sharp text and correct sizes on high-DPI screens
+- Added saving of every setting right after it changes
+- Added a SHA-256 check for downloaded updates
+- Added a dark title bar in dark theme
+- Fixed the window freezing while checking for updates
+- Fixed cut-off Pomodoro labels in some languages
+- Fixed profiles loading while scrolling through the list
+
 WHAT'S NEW IN 4.2
 - Added automatic update check from GitHub
 - Added a "Check for updates now" button
@@ -2025,14 +2137,15 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3, 3.0, 3.1, 4.0, 4.1 and 4.2 were made by Claude
+Versions 2.3, 3.0, 3.1, 4.0, 4.1, 4.2 and 4.3 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
 this PowerShell window, made the exe version in 3.1,
 added the new modes, themes and languages in 4.0,
-polished everything in 4.1
-and added automatic updates in 4.2.
+polished everything in 4.1,
+added automatic updates in 4.2
+and made them safer in 4.3.
 "@ -replace "`r?`n", "`r`n")
 }
 
@@ -2042,7 +2155,7 @@ $mini.FormBorderStyle = 'None'
 $mini.ShowInTaskbar = $false
 $mini.TopMost = $true
 $mini.StartPosition = 'Manual'
-$mini.Size = New-Object System.Drawing.Size(190, 62)
+$mini.Size = New-Object System.Drawing.Size((S 190), (S 62))
 $mini.BackColor = [System.Drawing.Color]::FromArgb(20, 20, 20)
 $mini.Opacity = 0.85
 $mini.Icon = $script:AppIcon
@@ -2112,7 +2225,7 @@ $cmbMode.Add_SelectedIndexChanged({
 })
 $btnProcRefresh.Add_Click({ Update-ProcessList })
 
-$cmbProfile.Add_SelectedIndexChanged({
+$cmbProfile.Add_SelectionChangeCommitted({
     if ($script:Loading -or $cmbProfile.SelectedIndex -le 0) { return }
     $p = Find-Profile ([string]$cmbProfile.SelectedItem)
     if ($p) { Use-Profile $p }
@@ -2127,7 +2240,7 @@ $btnLap.Add_Click({ Add-Lap })
 $btnCancel.Add_Click({ Stop-Timer })
 $btnMini.Add_Click({ Show-Mini })
 
-$cmbPeriod.Add_SelectedIndexChanged({ if (-not $script:Loading) { Update-Stats } })
+$cmbPeriod.Add_SelectedIndexChanged({ if (-not $script:Loading) { Update-Stats; Request-Save } })
 
 $pnlChart.Add_Paint({
     param($s, $e)
@@ -2140,18 +2253,18 @@ $pnlChart.Add_Paint({
     $max = 1
     foreach ($d in $data) { if ($d.Value -gt $max) { $max = $d.Value } }
     $n = $data.Count
-    $slot = ($w - 20) / $n
+    $slot = ($w - (S 20)) / $n
     $barW = $slot * 0.6
-    $base = $h - 24
-    $top = 22
+    $base = $h - (S 24)
+    $top = S 22
     $bar = New-Object System.Drawing.SolidBrush($script:Pal.Accent)
     $txt = New-Object System.Drawing.SolidBrush($script:Pal.Fore)
     $pen = New-Object System.Drawing.Pen($script:Pal.Muted)
-    $g.DrawLine($pen, 10, $base, $w - 10, $base)
+    $g.DrawLine($pen, (S 10), $base, $w - (S 10), $base)
     for ($i = 0; $i -lt $n; $i++) {
         $v = [int]$data[$i].Value
         $bh = ($base - $top) * $v / $max
-        $x = 10 + $i * $slot + ($slot - $barW) / 2
+        $x = (S 10) + $i * $slot + ($slot - $barW) / 2
         if ($bh -gt 0) { $g.FillRectangle($bar, [float]$x, [float]($base - $bh), [float]$barW, [float]$bh) }
         $label = [string]$data[$i].Label
         $sz = $g.MeasureString($label, $s.Font)
@@ -2175,7 +2288,18 @@ $btnRestore.Add_Click({ Restore-Settings })
 $btnFolder.Add_Click({ Start-Process explorer.exe -ArgumentList "`"$($script:Root)`"" })
 $btnDelete.Add_Click({ Remove-Timer })
 $btnUpdate.Add_Click({ Test-Update -Manual })
-$chkUpdates.Add_CheckedChanged({ if (-not $script:Loading) { Save-Settings } })
+
+# Every setting is saved right after it changes
+$saveTimer = New-Object System.Windows.Forms.Timer
+$saveTimer.Interval = 500
+$saveTimer.Add_Tick({ $saveTimer.Stop(); Save-Settings })
+foreach ($c in $chkSound, $chkBeep, $chkTray, $chkPopup) { $c.Add_CheckedChanged({ Request-Save }) }
+foreach ($n in $nudH, $nudM, $nudS, $nudWork, $nudBreak, $nudLong, $nudRounds) { $n.Add_ValueChanged({ Request-Save }) }
+$dtClock.Add_ValueChanged({ Request-Save })
+$cmbCommand.Add_TextChanged({ Request-Save })
+$cmbProc.Add_TextChanged({ Request-Save })
+$cmbMode.Add_SelectedIndexChanged({ Request-Save })
+$chkUpdates.Add_CheckedChanged({ Request-Save })
 
 $cmbLanguage.Add_SelectedIndexChanged({
     if ($script:Loading) { return }
@@ -2223,6 +2347,7 @@ $miniTime.Add_MouseMove({
 $miniTime.Add_MouseUp({
     $script:Drag = $null
     $script:MiniPos = $mini.Location
+    Request-Save
 })
 $miniTime.Add_DoubleClick({ Show-MainWindow })
 $miniOpen.Add_Click({ Show-MainWindow })
@@ -2236,7 +2361,7 @@ $menuPause.Add_Click({ Switch-Pause })
 $menuCancel.Add_Click({ Stop-Timer })
 $menuExit.Add_Click({ $form.Close() })
 
-$form.Add_Move({ if ($form.WindowState -eq 'Normal' -and $form.Visible) { $script:WinPos = $form.Location } })
+$form.Add_Move({ if ($form.WindowState -eq 'Normal' -and $form.Visible) { $script:WinPos = $form.Location; Request-Save } })
 $form.Add_Resize({
     if ($form.WindowState -eq 'Minimized' -and $chkTray.Checked) {
         $form.Hide()
