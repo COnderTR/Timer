@@ -2476,6 +2476,7 @@ WHAT'S NEW IN 5.0
 - Added accent colors
 - Added Mini mode settings: size, opacity and click-through
 - Added a setup program and uninstalling from Windows apps
+- Added automatic install when updating from an older version
 
 WHAT'S NEW IN 4.4
 - Added optimisations
@@ -2891,10 +2892,28 @@ if ($saved) {
         try { Use-Profile (Read-BatchConfig $oldConfig); $lblStatus.Text = T 'importedOld' } catch { }
     }
 }
+# Updated from an older version that was not installed (it already has settings):
+# install it once, with shortcuts, and continue in the installed copy.
+$script:AutoInstall = $env:TIMER_EXE -and $saved -and -not (Test-Installed) -and
+    -not (Test-Path (Join-Path $script:InstallDir 'Timer.exe'))
+
 Update-ModePanels
 Set-Theme
 $lblTime.ForeColor = $script:Pal.Accent
-$form.Add_Shown({ Remove-OldFiles; Save-Settings; New-AlarmSound })
+$form.Add_Shown({
+    if ($script:AutoInstall) {
+        try {
+            Save-Settings
+            $exe = Install-Timer $true
+            [void][System.Windows.Forms.MessageBox]::Show((T 'setupDone'), (T 'setupTitle'))
+            Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+            $script:Deleted = $true   # close this copy; the installed one is open now
+            $form.Close()
+            return
+        } catch { Show-Info (TF 'setupFailed' $_.Exception.Message) }
+    }
+    Remove-OldFiles; Save-Settings; New-AlarmSound
+})
 # Check for updates 2 seconds after the window opens
 $updTimer = New-Object System.Windows.Forms.Timer
 $updTimer.Interval = 2000
