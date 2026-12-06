@@ -143,7 +143,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '5.1'
+$script:Version     = '5.2'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -1559,7 +1559,7 @@ function Start-Timer {
             $name = $cmbProc.Text.Trim()
             if ($name -match '\.exe$') { $name = $name.Substring(0, $name.Length - 4) }
             if (-not $name) { Show-Info (T 'procEnter'); return }
-            if (-not (Get-Process -Name $name -ErrorAction SilentlyContinue)) { Show-Info (TF 'procNotRunning' $name); return }
+            if ((Get-WatchedProcess $name).Count -eq 0) { Show-Info (TF 'procNotRunning' $name); return }
             Save-Settings -Backup
             $script:RunMode = $mode
             $script:ProcName = $name
@@ -1673,7 +1673,7 @@ function Complete-Command {
     Play-Alarm
     if ($chkPopup.Checked -and -not $isMsg) { Show-Popup $text 'Timer' }
     elseif (-not $chkPopup.Checked) { Show-Balloon $text }
-    Write-TimerLog "RUN    $cmd"
+    if ($cmd) { Write-TimerLog "RUN    $cmd" }
     if ($loop) {
         $label = $lblStatus.Text
         Invoke-TimerCommand $cmd
@@ -1747,7 +1747,7 @@ function Update-Display {
         $tray.Text = $t
         if (((Get-Date) - $script:ProcCheck).TotalSeconds -ge 1) {
             $script:ProcCheck = Get-Date
-            if (-not (Get-Process -Name $script:ProcName -ErrorAction SilentlyContinue)) {
+            if ((Get-WatchedProcess $script:ProcName).Count -eq 0) {
                 $script:State = 'idle'
                 Write-TimerLog ('PROC   {0} {1}' -f $script:ProcName, [int]$el.TotalSeconds)
                 Complete-Command
@@ -2517,6 +2517,10 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 5.2
+- Fixed "When a program closes" waiting for Timer itself
+- Fixed empty lines in the log when there is no command
+
 WHAT'S NEW IN 5.1
 - Added LOOP together with other commands
 - Added a tip for writing several commands
@@ -2691,10 +2695,15 @@ function Update-ModePanels {
     Update-Buttons
 }
 
+function Get-WatchedProcess([string]$Name) {
+    # Running programs with this name, but never this Timer window itself
+    return @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID })
+}
+
 function Update-ProcessList {
     $current = $cmbProc.Text
     $cmbProc.Items.Clear()
-    foreach ($n in (Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object -ExpandProperty ProcessName -Unique | Sort-Object)) {
+    foreach ($n in (Get-Process | Where-Object { $_.MainWindowTitle -and $_.Id -ne $PID } | Select-Object -ExpandProperty ProcessName -Unique | Sort-Object)) {
         [void]$cmbProc.Items.Add($n)
     }
     $cmbProc.Text = $current
