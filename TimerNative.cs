@@ -166,8 +166,10 @@ namespace TimerApp {
         public static void CancelWake() {
             try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
         }
-        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7)
-        public static byte[] AlarmWav() {
+        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7).
+        // volume: 0.0 silent ... 1.0 loudest (0.35 was the only volume before 6.1)
+        public static byte[] AlarmWav(double volume) {
+            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
             int rate = 22050;
             double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
             System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
@@ -179,7 +181,7 @@ namespace TimerApp {
                     double t = (double)i / rate;
                     double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
                     double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
-                    samples.Add((short)(11000 * v * fade));
+                    samples.Add((short)(level * v * fade));
                 }
             }
             System.IO.MemoryStream ms = new System.IO.MemoryStream();

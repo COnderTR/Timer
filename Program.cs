@@ -1,5 +1,5 @@
 // ============================================================
-//  Timer.exe - Timer 6.0 by CanOnder
+//  Timer.exe - Timer 6.1 by CanOnder
 //  Timer.ps1 is built into this file. The exe checks that the
 //  computer can run it, then runs it inside this process, so
 //  the taskbar shows Timer and not PowerShell.
@@ -19,12 +19,12 @@ using System.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Timer")]
-[assembly: AssemblyDescription("Timer 6.0 by CanOnder")]
+[assembly: AssemblyDescription("Timer 6.1 by CanOnder")]
 [assembly: AssemblyProduct("Timer")]
 [assembly: AssemblyCompany("Can Onder")]
 [assembly: AssemblyCopyright("Can Onder 2021-2026")]
-[assembly: AssemblyVersion("6.0.0.0")]
-[assembly: AssemblyFileVersion("6.0.0.0")]
+[assembly: AssemblyVersion("6.1.0.0")]
+[assembly: AssemblyFileVersion("6.1.0.0")]
 
 static class Program
 {

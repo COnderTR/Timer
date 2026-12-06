@@ -9,6 +9,7 @@ if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 [void](New-Item -ItemType Directory -Path $dir)
 $env:TIMER_SELFTEST = '1'
 
+Copy-Item (Join-Path $PSScriptRoot 'SelfTest.ps1') $dir
 if ($Mode -eq 'exe') {
     Copy-Item (Join-Path $repo 'Timer.exe') $dir
     $p = Start-Process (Join-Path $dir 'Timer.exe') -WorkingDirectory $dir -PassThru

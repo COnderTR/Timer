@@ -3,7 +3,7 @@
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
 Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
 
-**Current version: 6.0**
+**Current version: 6.1**
 
 ## Download
 
@@ -81,7 +81,7 @@ Every push runs the tests in GitHub Actions (`.github/workflows/test.yml`) on Wi
 2. A check that the Windows helpers in `TimerNative.cs` and `Timer.ps1` are the same.
 3. Unit tests (`tests/Run-Tests.ps1`).
 4. A build of `Timer.exe`.
-5. A self-test with `Timer.ps1` and with `Timer.exe` (`tests/Run-SelfTest.ps1`).
+5. A self-test with `Timer.ps1` and with `Timer.exe` (`tests/Run-SelfTest.ps1` and `tests/SelfTest.ps1`).
 
 During the self-test, Timer goes through its main features by itself and checks its log.
 

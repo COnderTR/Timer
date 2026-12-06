@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 6.0 by CanOnder - PowerShell version
+#  Timer 6.1 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -221,8 +221,10 @@ namespace TimerApp {
         public static void CancelWake() {
             try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
         }
-        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7)
-        public static byte[] AlarmWav() {
+        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7).
+        // volume: 0.0 silent ... 1.0 loudest (0.35 was the only volume before 6.1)
+        public static byte[] AlarmWav(double volume) {
+            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
             int rate = 22050;
             double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
             System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
@@ -234,7 +236,7 @@ namespace TimerApp {
                     double t = (double)i / rate;
                     double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
                     double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
-                    samples.Add((short)(11000 * v * fade));
+                    samples.Add((short)(level * v * fade));
                 }
             }
             System.IO.MemoryStream ms = new System.IO.MemoryStream();
@@ -306,7 +308,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '6.0'
+$script:Version     = '6.1'
 $script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -594,6 +596,7 @@ en = @{
     procStartWaiting = 'Waiting for {0} to start'
     endPStartCmd = '{0} started. Running the command.'; endPStartNo = '{0} started. Timer stopped.'
     chkAwake = 'Keep the PC awake while a timer runs'
+    volume = 'Alarm volume:'
     chkWake = 'Wake the PC from sleep when the time is up'
     wakeTip = 'Works only when Allow wake timers is on in the Windows power options. Not from hibernation or when the PC is off.'
     cmdLabel = 'Command when the time is out (empty = only notify):'; cmdHelper = 'CMD Helper...'
@@ -621,7 +624,7 @@ en = @{
     pomoLabel = 'Pomodoro - {0} {1}   (done: {2})'
     pomoFinished = 'Pomodoro finished. Completed work rounds: {0}'
     pomoShort = 'Work round done. Take a short break.'; pomoLongMsg = 'Great work. Take a long break.'
-    breakOver = 'Break is over. Back to work.'; pomoDone = 'Pomodoro finished. Well done.'
+    breakOver = 'Break is over. Back to work.'
     swRunning = 'Stopwatch'; swStopped = 'Stopwatch stopped: {0}'
     procWaiting = 'Waiting for {0} to close'; procNotRunning = '{0} is not running. Start the program first.'
     procEnter = 'Choose or type a program name.'
@@ -637,8 +640,6 @@ en = @{
     deleteQ = "This deletes Timer from this folder:`n{0}`n`nThe program, your settings, your profiles and the log will be gone. This action cannot be undone.`n`nAre you sure?"
     deleted = "Okay... Timer is deleted. :'("
     trayBalloon = 'Timer is still running here. Double-click this icon to open it.'
-    oldFilesQ = "These files of the old batch version are not used anymore:`n`n{0}`n`nYour settings and profiles are kept.`nDelete these files now?"
-    importedOld = 'Imported your old config.'
     helperTitle = 'CMD Helper'; helperQ = 'What should happen when the time is out?'
     hLink = 'Open a link'; hFile = 'Run a file'; hKill = 'Stop a program'; hLoop = 'Restart timer (Loop)'
     hSleep = 'Sleep mode'; hPower = 'Shut down / restart'; hMsg = 'Message box'; hLock = 'Lock the PC'
@@ -716,6 +717,7 @@ tr = @{
     procStartWaiting = '{0} açılması bekleniyor'
     endPStartCmd = '{0} açıldı. Komut çalıştırılıyor.'; endPStartNo = '{0} açıldı. Timer durdu.'
     chkAwake = 'Sayaç çalışırken bilgisayar uyumasın'
+    volume = 'Uyarı sesi:'
     chkWake = 'Süre dolunca bilgisayarı uykudan uyandır'
     wakeTip = 'Sadece Windows güç seçeneklerinde Uyandırma zamanlayıcılarına izin ver açıksa çalışır. Hazırda bekletmede veya bilgisayar kapalıyken çalışmaz.'
     cmdLabel = 'Süre bitince çalışacak komut (boş = sadece bildir):'; cmdHelper = 'CMD Yardımcısı...'
@@ -743,7 +745,7 @@ tr = @{
     pomoLabel = 'Pomodoro - {0} {1}   (biten: {2})'
     pomoFinished = 'Pomodoro bitti. Tamamlanan tur: {0}'
     pomoShort = 'Çalışma turu bitti. Kısa bir mola ver.'; pomoLongMsg = 'Harika iş. Uzun bir mola ver.'
-    breakOver = 'Mola bitti. İşe dönüş.'; pomoDone = 'Pomodoro bitti. Tebrikler.'
+    breakOver = 'Mola bitti. İşe dönüş.'
     swRunning = 'Kronometre'; swStopped = 'Kronometre durdu: {0}'
     procWaiting = '{0} kapanması bekleniyor'; procNotRunning = '{0} çalışmıyor. Önce programı aç.'
     procEnter = 'Bir program seç veya adını yaz.'
@@ -759,8 +761,6 @@ tr = @{
     deleteQ = "Bu işlem Timer'ı bu klasörden siler:`n{0}`n`nProgram, ayarların, profillerin ve kayıt silinecek. Bu işlem geri alınamaz.`n`nEmin misin?"
     deleted = "Tamam... Timer silindi. :'("
     trayBalloon = 'Timer burada çalışmaya devam ediyor. Açmak için bu simgeye çift tıkla.'
-    oldFilesQ = "Eski batch sürümünün bu dosyaları artık kullanılmıyor:`n`n{0}`n`nAyarların ve profillerin korunur.`nBu dosyalar şimdi silinsin mi?"
-    importedOld = 'Eski ayarların aktarıldı.'
     helperTitle = 'CMD Yardımcısı'; helperQ = 'Süre bitince ne olsun?'
     hLink = 'Link aç'; hFile = 'Dosya çalıştır'; hKill = 'Program kapat'; hLoop = 'Yeniden başlat (Döngü)'
     hSleep = 'Uyku modu'; hPower = 'Kapat / yeniden başlat'; hMsg = 'Mesaj kutusu'; hLock = "PC'yi kilitle"
@@ -838,6 +838,7 @@ de = @{
     procStartWaiting = 'Warte, bis {0} startet'
     endPStartCmd = '{0} wurde gestartet. Der Befehl wird ausgeführt.'; endPStartNo = '{0} wurde gestartet. Timer angehalten.'
     chkAwake = 'PC wach halten, solange ein Timer läuft'
+    volume = 'Lautstärke:'
     chkWake = 'PC aus dem Energiesparmodus wecken, wenn die Zeit um ist'
     wakeTip = 'Funktioniert nur, wenn Zeitgeber zur Aktivierung zulassen in den Energieoptionen an ist. Nicht aus dem Ruhezustand oder wenn der PC aus ist.'
     cmdLabel = 'Befehl bei Ablauf (leer = nur benachrichtigen):'; cmdHelper = 'CMD-Hilfe...'
@@ -865,7 +866,7 @@ de = @{
     pomoLabel = 'Pomodoro - {0} {1}   (fertig: {2})'
     pomoFinished = 'Pomodoro beendet. Abgeschlossene Runden: {0}'
     pomoShort = 'Arbeitsrunde fertig. Mach eine kurze Pause.'; pomoLongMsg = 'Gute Arbeit. Mach eine lange Pause.'
-    breakOver = 'Die Pause ist vorbei. Zurück an die Arbeit.'; pomoDone = 'Pomodoro beendet. Gut gemacht.'
+    breakOver = 'Die Pause ist vorbei. Zurück an die Arbeit.'
     swRunning = 'Stoppuhr'; swStopped = 'Stoppuhr angehalten: {0}'
     procWaiting = 'Warte, bis {0} beendet ist'; procNotRunning = '{0} läuft nicht. Starte zuerst das Programm.'
     procEnter = 'Wähle ein Programm oder gib den Namen ein.'
@@ -881,8 +882,6 @@ de = @{
     deleteQ = "Damit wird Timer aus diesem Ordner gelöscht:`n{0}`n`nProgramm, Einstellungen, Profile und Protokoll werden entfernt. Dies kann nicht rückgängig gemacht werden.`n`nBist du sicher?"
     deleted = "Okay... Timer wurde gelöscht. :'("
     trayBalloon = 'Timer läuft hier weiter. Doppelklicke auf dieses Symbol, um ihn zu öffnen.'
-    oldFilesQ = "Diese Dateien der alten Batch-Version werden nicht mehr verwendet:`n`n{0}`n`nEinstellungen und Profile bleiben erhalten.`nDiese Dateien jetzt löschen?"
-    importedOld = 'Alte Einstellungen übernommen.'
     helperTitle = 'CMD-Hilfe'; helperQ = 'Was soll bei Ablauf passieren?'
     hLink = 'Link öffnen'; hFile = 'Datei starten'; hKill = 'Programm beenden'; hLoop = 'Timer neu starten (Schleife)'
     hSleep = 'Energiesparmodus'; hPower = 'Herunterfahren / Neustart'; hMsg = 'Meldungsfenster'; hLock = 'PC sperren'
@@ -960,6 +959,7 @@ ru = @{
     procStartWaiting = 'Ожидание запуска {0}'
     endPStartCmd = '{0} запущена. Выполняется команда.'; endPStartNo = '{0} запущена. Таймер остановлен.'
     chkAwake = 'Не давать ПК уснуть, пока работает таймер'
+    volume = 'Громкость:'
     chkWake = 'Будить ПК из сна, когда время вышло'
     wakeTip = 'Работает, только если в электропитании Windows включены таймеры пробуждения. Не работает из гибернации или при выключенном ПК.'
     cmdLabel = 'Команда по окончании (пусто = только уведомить):'; cmdHelper = 'Помощник CMD...'
@@ -987,7 +987,7 @@ ru = @{
     pomoLabel = 'Помодоро - {0} {1}   (готово: {2})'
     pomoFinished = 'Помодоро завершено. Рабочих циклов: {0}'
     pomoShort = 'Рабочий цикл завершён. Сделайте короткий перерыв.'; pomoLongMsg = 'Отличная работа. Сделайте длинный перерыв.'
-    breakOver = 'Перерыв окончен. Пора за работу.'; pomoDone = 'Помодоро завершено. Молодец.'
+    breakOver = 'Перерыв окончен. Пора за работу.'
     swRunning = 'Секундомер'; swStopped = 'Секундомер остановлен: {0}'
     procWaiting = 'Ожидание закрытия {0}'; procNotRunning = '{0} не запущена. Сначала запустите программу.'
     procEnter = 'Выберите или введите имя программы.'
@@ -1003,8 +1003,6 @@ ru = @{
     deleteQ = "Timer будет удалён из этой папки:`n{0}`n`nПрограмма, настройки, профили и журнал будут удалены. Это действие нельзя отменить.`n`nВы уверены?"
     deleted = "Ну вот... Timer удалён. :'("
     trayBalloon = 'Timer продолжает работать здесь. Дважды щёлкните значок, чтобы открыть его.'
-    oldFilesQ = "Эти файлы старой batch-версии больше не используются:`n`n{0}`n`nНастройки и профили сохранятся.`nУдалить эти файлы сейчас?"
-    importedOld = 'Старые настройки перенесены.'
     helperTitle = 'Помощник CMD'; helperQ = 'Что сделать по окончании времени?'
     hLink = 'Открыть ссылку'; hFile = 'Запустить файл'; hKill = 'Закрыть программу'; hLoop = 'Перезапуск таймера (цикл)'
     hSleep = 'Спящий режим'; hPower = 'Выключение / перезагрузка'; hMsg = 'Окно сообщения'; hLock = 'Заблокировать ПК'
@@ -1082,6 +1080,7 @@ zh = @{
     procStartWaiting = '等待 {0} 启动'
     endPStartCmd = '{0} 已启动。正在运行命令。'; endPStartNo = '{0} 已启动。计时器已停止。'
     chkAwake = '计时器运行时阻止电脑睡眠'
+    volume = '提醒音量：'
     chkWake = '时间到时将电脑从睡眠中唤醒'
     wakeTip = '仅在 Windows 电源选项中允许使用唤醒定时器时有效。休眠或关机时无效。'
     cmdLabel = '时间到时运行的命令（留空 = 仅通知）：'; cmdHelper = 'CMD 助手...'
@@ -1109,7 +1108,7 @@ zh = @{
     pomoLabel = '番茄钟 - {0} {1}   （已完成：{2}）'
     pomoFinished = '番茄钟结束。完成的工作轮数：{0}'
     pomoShort = '一轮工作完成。短暂休息一下。'; pomoLongMsg = '干得好。好好休息一下。'
-    breakOver = '休息结束。回去工作吧。'; pomoDone = '番茄钟结束。做得好。'
+    breakOver = '休息结束。回去工作吧。'
     swRunning = '秒表'; swStopped = '秒表已停止：{0}'
     procWaiting = '等待 {0} 关闭'; procNotRunning = '{0} 未运行。请先启动该程序。'
     procEnter = '请选择或输入程序名称。'
@@ -1125,8 +1124,6 @@ zh = @{
     deleteQ = "这将从此文件夹中删除 Timer：`n{0}`n`n程序、设置、配置文件和日志都将被删除。此操作无法撤销。`n`n确定吗？"
     deleted = "好吧... Timer 已删除。:'("
     trayBalloon = 'Timer 仍在这里运行。双击此图标打开。'
-    oldFilesQ = "旧 batch 版本的这些文件已不再使用：`n`n{0}`n`n你的设置和配置文件会保留。`n现在删除这些文件吗？"
-    importedOld = '已导入旧设置。'
     helperTitle = 'CMD 助手'; helperQ = '时间到时要做什么？'
     hLink = '打开链接'; hFile = '运行文件'; hKill = '关闭程序'; hLoop = '重新开始计时（循环）'
     hSleep = '睡眠模式'; hPower = '关机 / 重启'; hMsg = '消息框'; hLock = '锁定电脑'
@@ -1241,48 +1238,13 @@ function TF([string]$Key) {
 
 # ---------- alarm melody (made here, no sound file needed) ----------
 function New-AlarmSound {
-    if ($script:Alarm) { return }
-    if ($script:HasNative) {
-        try {
-            $bytes = [TimerApp.Native]::AlarmWav()
-            $script:Alarm = New-Object System.Media.SoundPlayer((New-Object System.IO.MemoryStream(,$bytes)))
-            $script:Alarm.Load()
-            Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ bytes = $bytes.Length; by = 'helper' })
-            return
-        } catch {
-            $script:Alarm = $null
-            Write-Log 'WARN' 'UI' 'Alarm melody from the helper failed, trying the slow way' (Get-ErrorData $_)
-        }
-    }
+    # The melody is made by the Windows helpers, as loud as Settings > Alarm volume
+    if ($script:Alarm -or -not $script:HasNative) { return }
     try {
-        $rate = 22050
-        # C6 E6 G6 C7 - pause - G6 C7
-        $notes = @(@(1047, 0.11), @(1319, 0.11), @(1568, 0.11), @(2093, 0.26), @(0, 0.08), @(1568, 0.11), @(2093, 0.34))
-        $samples = New-Object System.Collections.Generic.List[int16]
-        foreach ($n in $notes) {
-            $count = [int]($rate * $n[1])
-            for ($i = 0; $i -lt $count; $i++) {
-                if ($n[0] -eq 0) { $samples.Add(0); continue }
-                $t = $i / $rate
-                $fade = [Math]::Exp(-3.5 * $i / $count) * [Math]::Min(1.0, $i / 150.0)
-                $v = [Math]::Sin(2 * [Math]::PI * $n[0] * $t) * 0.75 + [Math]::Sin(4 * [Math]::PI * $n[0] * $t) * 0.2
-                $samples.Add([int16](11000 * $v * $fade))
-            }
-        }
-        $ms = New-Object System.IO.MemoryStream
-        $bw = New-Object System.IO.BinaryWriter($ms)
-        $ascii = [System.Text.Encoding]::ASCII
-        $dataLen = $samples.Count * 2
-        $bw.Write($ascii.GetBytes('RIFF')); $bw.Write([int](36 + $dataLen)); $bw.Write($ascii.GetBytes('WAVE'))
-        $bw.Write($ascii.GetBytes('fmt ')); $bw.Write([int]16); $bw.Write([int16]1); $bw.Write([int16]1)
-        $bw.Write([int]$rate); $bw.Write([int]($rate * 2)); $bw.Write([int16]2); $bw.Write([int16]16)
-        $bw.Write($ascii.GetBytes('data')); $bw.Write([int]$dataLen)
-        foreach ($x in $samples) { $bw.Write([int16]$x) }
-        $bw.Flush()
-        $ms.Position = 0
-        $script:Alarm = New-Object System.Media.SoundPlayer($ms)
+        $bytes = [TimerApp.Native]::AlarmWav($trkVolume.Value / 100.0)
+        $script:Alarm = New-Object System.Media.SoundPlayer((New-Object System.IO.MemoryStream(,$bytes)))
         $script:Alarm.Load()
-        Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ samples = $samples.Count; bytes = $ms.Length })
+        Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ bytes = $bytes.Length; volume = $trkVolume.Value })
     } catch {
         $script:Alarm = $null
         Write-Log 'WARN' 'UI' 'Alarm melody could not be made, the Windows sound is used' (Get-ErrorData $_)
@@ -1291,6 +1253,7 @@ function New-AlarmSound {
 
 function Play-Alarm {
     if (-not $chkSound.Checked) { Write-Log 'DEBUG' 'UI' 'Alarm off (sound unchecked)'; return }
+    if ($trkVolume.Value -eq 0) { Write-Log 'DEBUG' 'UI' 'Alarm off (volume 0)'; return }
     New-AlarmSound
     if ($script:Alarm) {
         try { $script:Alarm.Play(); Write-Log 'DEBUG' 'UI' 'Alarm played' }
@@ -1582,7 +1545,7 @@ function Set-Language([string]$Code) {
     $btnDelete.Text = T 'del';      $script:ToolHelp[3].Text = T 'delHelp'
     Update-InstallRow
     $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'; $tips.SetToolTip($chkGame, (T 'gameTip'))
-    $chkAwake.Text = T 'chkAwake'; $chkWake.Text = T 'chkWake'; $tips.SetToolTip($chkWake, (T 'wakeTip'))
+    $chkAwake.Text = T 'chkAwake'; $chkWake.Text = T 'chkWake'; $tips.SetToolTip($chkWake, (T 'wakeTip')); $lblVolume.Text = T 'volume'
     $ai = $cmbAccent.SelectedIndex
     $cmbAccent.Items.Clear()
     foreach ($a in $script:Accents) { [void]$cmbAccent.Items.Add((T $a.Key)) }
@@ -1605,27 +1568,6 @@ function Set-Language([string]$Code) {
     if ($tabs.SelectedTab -eq $tabStats) { Update-Stats }
     if ($tabs.SelectedTab -eq $tabAbout) { Update-About }
     if ($tabs.SelectedTab -eq $tabLog) { Update-LogView }
-}
-
-# ============================================================
-#  Old batch files (config.bat, profiles\*.bat) - import only
-# ============================================================
-function Read-BatchConfig([string]$Path) {
-    $p = @{ name = ''; mode = 'COUNTDOWN'; zaman = ''; saat = ''; komut = '';
-            tts = 'FALSE'; beep = 'TRUE'; bg = 'FALSE' }
-    foreach ($line in [IO.File]::ReadAllLines($Path, $script:Oem)) {
-        if ($line -match '^\s*set "?([A-Za-z0-9_]+)=(.*?)"?\s*$') { $p[$Matches[1]] = $Matches[2] }
-    }
-    $seconds = 0
-    [void][int]::TryParse($p.zaman, [ref]$seconds)
-    $cmd = $p.komut
-    if ($cmd -match 'notify\.vbs "([^"]*)"') { $cmd = 'MSG: ' + $Matches[1] }
-    elseif ($cmd -match 'msgbox\.vbs') { $cmd = 'MSG: Time is out.' }
-    return [pscustomobject]@{
-        name = $p.name; mode = $(if ($p.mode -eq 'CLOCK') { 'CLOCK' } else { 'COUNTDOWN' })
-        seconds = $seconds; clock = $p.saat; process = ''; command = $cmd
-        tts = ($p.tts -eq 'TRUE'); beep = ($p.beep -eq 'TRUE'); tray = ($p.bg -eq 'TRUE')
-    }
 }
 
 # ============================================================
@@ -1652,22 +1594,11 @@ function Import-Profiles {
         } catch { Write-Log 'ERROR' 'PROFILE' 'profiles.json could not be read' (Get-ErrorData $_) }
         return
     }
-    # First start: bring over profiles from the batch version
-    $dir = Join-Path $script:Root 'profiles'
-    if (Test-Path $dir) {
-        foreach ($f in Get-ChildItem -Path $dir -Filter '*.bat') {
-            $p = Read-BatchConfig $f.FullName
-            if (-not $p.name) { $p.name = $f.BaseName }
-            [void]$script:Profiles.Add($p)
-        }
-    }
-    if ($script:Profiles.Count -gt 0) { Write-Log 'INFO' 'PROFILE' 'Profiles imported from the batch version' ([ordered]@{ count = $script:Profiles.Count }) }
-    if ($script:Profiles.Count -eq 0) {
-        Write-Log 'INFO' 'PROFILE' 'Example profiles created (first start)'
-        [void]$script:Profiles.Add([pscustomobject]@{ name = 'Shutdown PC in 1 hour'; mode = 'COUNTDOWN'; seconds = 3600; clock = ''; process = ''; command = 'shutdown /s /t 60'; sound = $true; beep = $true; tray = $true })
-        [void]$script:Profiles.Add([pscustomobject]@{ name = 'Bedtime shutdown'; mode = 'CLOCK'; seconds = 0; clock = '01:00'; process = ''; command = 'shutdown /s /t 120'; sound = $true; beep = $true; tray = $true })
-        [void]$script:Profiles.Add([pscustomobject]@{ name = 'Study reminder 45m'; mode = 'COUNTDOWN'; seconds = 2700; clock = ''; process = ''; command = 'MSG: Study time is over. Take a break.'; sound = $true; beep = $true; tray = $false })
-    }
+    # First start: example profiles
+    Write-Log 'INFO' 'PROFILE' 'Example profiles created (first start)'
+    [void]$script:Profiles.Add([pscustomobject]@{ name = 'Shutdown PC in 1 hour'; mode = 'COUNTDOWN'; seconds = 3600; clock = ''; process = ''; command = 'shutdown /s /t 60'; sound = $true; beep = $true; tray = $true })
+    [void]$script:Profiles.Add([pscustomobject]@{ name = 'Bedtime shutdown'; mode = 'CLOCK'; seconds = 0; clock = '01:00'; process = ''; command = 'shutdown /s /t 120'; sound = $true; beep = $true; tray = $true })
+    [void]$script:Profiles.Add([pscustomobject]@{ name = 'Study reminder 45m'; mode = 'COUNTDOWN'; seconds = 2700; clock = ''; process = ''; command = 'MSG: Study time is over. Take a break.'; sound = $true; beep = $true; tray = $false })
     Save-Profiles
 }
 
@@ -1718,7 +1649,7 @@ function Use-Profile($P) {
     elseif ($P.mode -eq 'PROCESS' -or $P.mode -eq 'PSTART') { $cmbProc.Text = [string]$P.process }
     else { Set-CountdownValue ([int]$P.seconds) }
     $cmbCommand.Text = [string]$P.command
-    $chkSound.Checked = $(if ($null -ne $P.sound) { [bool]$P.sound } else { [bool]$P.tts })
+    $chkSound.Checked = $(if ($null -ne $P.sound) { [bool]$P.sound } else { $true })
     $chkBeep.Checked = [bool]$P.beep
     $chkTray.Checked = [bool]$P.tray
     $lblStatus.Text  = TF 'profLoaded' $P.name
@@ -1792,6 +1723,7 @@ function Get-SettingsObject {
         game = $chkGame.Checked
         awake = $chkAwake.Checked
         wake = $chkWake.Checked
+        volume = [int]$trkVolume.Value
         miniSize = [int]$cmbMiniSize.SelectedIndex
         miniOpacity = [int]$trkOpacity.Value
         clickThrough = $chkClickThrough.Checked
@@ -1858,7 +1790,6 @@ function Use-Settings($o) {
     try {
         Set-Mode ([string]$o.mode)
         if ($null -ne $o.seconds) { Set-CountdownValue ([int]$o.seconds) }
-        elseif ($null -ne $o.h) { Set-CountdownValue ([int]$o.h * 3600 + [int]$o.m * 60 + [int]$o.s) }
         Set-ClockValue $o.clock
         if ($o.work) { $nudWork.Value = $o.work }
         if ($o.brk) { $nudBreak.Value = $o.brk }
@@ -1874,11 +1805,13 @@ function Use-Settings($o) {
         if ($null -ne $o.game) { $chkGame.Checked = [bool]$o.game }
         if ($null -ne $o.awake) { $chkAwake.Checked = [bool]$o.awake }
         if ($null -ne $o.wake) { $chkWake.Checked = [bool]$o.wake }
+        if ($null -ne $o.volume) { $trkVolume.Value = [Math]::Max(0, [Math]::Min(100, [int]$o.volume)) }
         if ($null -ne $o.miniSize -and [int]$o.miniSize -ge 0 -and [int]$o.miniSize -le 2) { $cmbMiniSize.SelectedIndex = [int]$o.miniSize }
         if ($null -ne $o.miniOpacity) { $trkOpacity.Value = [Math]::Max(40, [Math]::Min(100, [int]$o.miniOpacity)) }
         if ($null -ne $o.clickThrough) { $chkClickThrough.Checked = [bool]$o.clickThrough }
         $script:Loading = $false
         $lblOpacityVal.Text = "$($trkOpacity.Value)%"
+        $lblVolumeVal.Text = "$($trkVolume.Value)%"
         if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 2) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
         }
@@ -2190,44 +2123,27 @@ function Start-Timer {
             Set-Running $true
             Set-TaskbarProgress 0 0 1
         }
-        'PROCESS' {
-            $name = $cmbProc.Text.Trim()
-            if ($name -match '\.exe$') { $name = $name.Substring(0, $name.Length - 4) }
+        { $_ -eq 'PROCESS' -or $_ -eq 'PSTART' } {
+            $name = $cmbProc.Text.Trim() -replace '\.exe$', ''
             if (-not $name) { Write-Log 'INFO' 'TIMER' 'Not started: no program name'; Show-Info (T 'procEnter'); return }
             $found = Get-WatchedProcess $name
-            if ($found.Count -eq 0) { Write-Log 'INFO' 'TIMER' 'Not started: program is not running' ([ordered]@{ name = $name }); Show-Info (TF 'procNotRunning' $name); return }
+            if ($mode -eq 'PROCESS' -and $found.Count -eq 0) {
+                Write-Log 'INFO' 'TIMER' 'Not started: program is not running' ([ordered]@{ name = $name })
+                Show-Info (TF 'procNotRunning' $name); return
+            }
             Save-Settings -Backup
-            $script:RunMode = $mode
-            $script:ProcName = $name
-            $script:ProcSince = Get-Date
-            $script:ProcCheck = Get-Date
-            $script:State = 'running'
-            $lblStatus.Text = TF 'procWaiting' $name
-            $d = Get-StartData $mode
-            $d.process = $name; $d.pids = ($found | ForEach-Object { $_.Id })
-            $paths = @(); foreach ($fp in $found) { try { if ($fp.Path) { $paths += $fp.Path } } catch { } }
-            $d.paths = ($paths | Select-Object -Unique)
-            Write-TimerLog ('START  PROCESS {0}, command: {1}' -f $name, $cmbCommand.Text) $d
-            Set-Running $true
-            Set-TaskbarProgress 1 0 1
-        }
-        'PSTART' {
-            $name = $cmbProc.Text.Trim()
-            if ($name -match '\.exe$') { $name = $name.Substring(0, $name.Length - 4) }
-            if (-not $name) { Write-Log 'INFO' 'TIMER' 'Not started: no program name'; Show-Info (T 'procEnter'); return }
-            Save-Settings -Backup
-            # Copies that already run do not count: Timer waits for a new one
+            # PSTART: copies that already run do not count, Timer waits for a new one
             $script:ProcKnown = @{}
-            foreach ($pr in (Get-WatchedProcess $name)) { $script:ProcKnown[$pr.Id] = $true }
+            foreach ($pr in $found) { $script:ProcKnown[$pr.Id] = $true }
             $script:RunMode = $mode
             $script:ProcName = $name
             $script:ProcSince = Get-Date
             $script:ProcCheck = Get-Date
             $script:State = 'running'
-            $lblStatus.Text = TF 'procStartWaiting' $name
+            $lblStatus.Text = TF $(if ($mode -eq 'PSTART') { 'procStartWaiting' } else { 'procWaiting' }) $name
             $d = Get-StartData $mode
-            $d.process = $name; $d.already_running = @($script:ProcKnown.Keys)
-            Write-TimerLog ('START  PSTART {0}, command: {1}' -f $name, $cmbCommand.Text) $d
+            $d.process = $name; $d.pids = @($script:ProcKnown.Keys)
+            Write-TimerLog ('START  {0} {1}, command: {2}' -f $mode, $name, $cmbCommand.Text) $d
             Set-Running $true
             Set-TaskbarProgress 1 0 1
         }
@@ -2693,18 +2609,12 @@ function Remove-Timer {
     if (-not (Ask-YesNo (TF 'deleteQ' $script:Root) 'Warning')) { return }
     Write-Log 'INFO' 'TOOLS' 'Deleting Timer and its files' ([ordered]@{ folder = $script:Root; installed = (Test-Installed) })
     $files = @(
-        'Timer.exe', 'Timer.ps1', 'Timer.bat', 'TimerGUI.ps1', 'TimerGUI.bat',
-        'timer.json', 'timer.json.bak', 'profiles.json', 'timer.log',
-        'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log',
-        'timermenu.bat', 'configuration.bat', 'cmdhelper.bat', 'engine.bat',
-        'profiles.bat', 'pomodoro.bat', 'info.bat', 'credits.bat', 'clear_credits.bat',
-        'updateinf.bat', 'deletimer.bat', 'config.bat', 'config.backup', 'cmdhelperconfig.bat',
-        'tts.vbs', 'notify.vbs', 'msgbox.vbs', 'rtp', 'timer.ico', 'temizle.bat')
+        'Timer.exe', 'Timer.ps1', 'Timer.bat', 'timer.ico', 'timer.json', 'timer.json.bak', 'profiles.json',
+        'timer.log', 'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log')
     $tray.Visible = $false
     foreach ($f in $files) {
         Remove-Item -LiteralPath (Join-Path $script:Root $f) -Force -ErrorAction SilentlyContinue
     }
-    Remove-Item -LiteralPath (Join-Path $script:Root 'profiles') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') -Force -ErrorAction SilentlyContinue
     if (Test-Installed) { Remove-InstallInfo }
     # Timer.exe is in use while it runs, so delete it right after it closes
@@ -3074,27 +2984,6 @@ function Update-InstallRow {
     }
 }
 
-function Remove-OldFiles {
-    # Files of the old batch version. Their data is imported first.
-    $old = @('timermenu.bat', 'configuration.bat', 'cmdhelper.bat', 'engine.bat', 'profiles.bat',
-        'pomodoro.bat', 'info.bat', 'credits.bat', 'clear_credits.bat', 'updateinf.bat',
-        'deletimer.bat', 'config.bat', 'config.backup', 'cmdhelperconfig.bat',
-        'tts.vbs', 'notify.vbs', 'msgbox.vbs', 'rtp', 'TimerGUI.bat', 'TimerGUI.ps1')
-    $found = @($old | Where-Object { Test-Path -LiteralPath (Join-Path $script:Root $_) })
-    $hasDir = Test-Path -LiteralPath (Join-Path $script:Root 'profiles')
-    if ($found.Count -eq 0 -and -not $hasDir) { return }
-    $list = ($found | ForEach-Object { '  ' + $_ }) -join "`n"
-    if ($hasDir) { $list += "`n  profiles\" }
-    if (-not (Ask-YesNo (TF 'oldFilesQ' $list))) { Write-Log 'INFO' 'APP' 'Old batch files kept (user said no)' ([ordered]@{ files = $found }); return }
-    foreach ($f in $found) {
-        Remove-Item -LiteralPath (Join-Path $script:Root $f) -Force -ErrorAction SilentlyContinue
-    }
-    if ($hasDir -and (Test-Path $script:ProfileFile)) {
-        Remove-Item -LiteralPath (Join-Path $script:Root 'profiles') -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    Write-Log 'INFO' 'APP' 'Old batch files deleted' ([ordered]@{ files = $found; profiles_folder = $hasDir })
-}
-
 # ============================================================
 #  Window
 # ============================================================
@@ -3107,7 +2996,7 @@ elseif ($env:TIMER_EXE -and (Test-Path $env:TIMER_EXE)) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Timer $($script:Version) by CanOnder"
-$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 668))
+$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 702))
 $form.AutoScaleMode = 'None'   # sizes are scaled by S
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
@@ -3289,7 +3178,7 @@ $btnFolder  = New-ToolRow 92
 $btnDelete  = New-ToolRow 134
 $btnInstall = New-ToolRow 176
 
-$grpSettings = New-Control System.Windows.Forms.GroupBox 10 218 455 258 ''
+$grpSettings = New-Control System.Windows.Forms.GroupBox 10 218 455 292 ''
 $lblLanguage = New-Control System.Windows.Forms.Label 12 26 110 20 ''
 $cmbLanguage = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbLanguage.DropDownStyle = 'DropDownList'
@@ -3304,14 +3193,22 @@ $chkAwake = New-Control System.Windows.Forms.CheckBox 12 132 430 22 ''
 $chkAwake.Checked = $true
 $chkWake = New-Control System.Windows.Forms.CheckBox 12 156 430 22 ''
 $chkWake.Checked = $true
-$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 180 430 22 ''
+$lblVolume = New-Control System.Windows.Forms.Label 12 188 110 20 ''
+$lblVolume.AutoEllipsis = $true
+$trkVolume = New-Control System.Windows.Forms.TrackBar 120 178 230 34 $null
+$trkVolume.AutoSize = $false
+$trkVolume.Size = New-Object System.Drawing.Size((S 230), (S 34))
+$trkVolume.Minimum = 0; $trkVolume.Maximum = 100; $trkVolume.TickFrequency = 10; $trkVolume.SmallChange = 5; $trkVolume.LargeChange = 10
+$trkVolume.Value = 35
+$lblVolumeVal = New-Control System.Windows.Forms.Label 355 188 60 20 '35%'
+$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 216 430 22 ''
 $chkUpdates.Checked = $true
-$btnUpdate = New-Control System.Windows.Forms.Button 12 210 240 30 ''
+$btnUpdate = New-Control System.Windows.Forms.Button 12 246 240 30 ''
 $btnUpdate.AutoEllipsis = $true
 foreach ($c in $chkDark, $chkGame, $chkAwake, $chkWake, $chkUpdates) { $c.AutoEllipsis = $true }
-$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkAwake, $chkWake, $chkUpdates, $btnUpdate))
+$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkAwake, $chkWake, $lblVolume, $trkVolume, $lblVolumeVal, $chkUpdates, $btnUpdate))
 
-$grpMini = New-Control System.Windows.Forms.GroupBox 10 482 455 122 ''
+$grpMini = New-Control System.Windows.Forms.GroupBox 10 516 455 122 ''
 $lblMiniSize = New-Control System.Windows.Forms.Label 12 26 110 20 ''
 $cmbMiniSize = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbMiniSize.DropDownStyle = 'DropDownList'
@@ -3348,6 +3245,11 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 6.1
+- Added alarm volume in Settings
+- Removed importing from the old batch version
+- Removed unused code
+
 WHAT'S NEW IN 6.0
 - Added keeping the PC awake while a timer runs
 - Added waking the PC from sleep when the time is up
@@ -3470,7 +3372,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3 to 6.0 were made by Claude
+Versions 2.3 to 6.1 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
@@ -3650,6 +3552,16 @@ $chkClickThrough.Add_CheckedChanged({ if (-not $script:Loading) { if ($mini.Visi
 $chkGame.Add_CheckedChanged({ Request-Save })
 $chkAwake.Add_CheckedChanged({ if (-not $script:Loading) { Set-KeepAwake ($script:State -ne 'idle'); Request-Save } })
 $chkWake.Add_CheckedChanged({ if (-not $script:Loading) { Update-WakeTimer; Request-Save } })
+# Volume: a new melody at the new volume, played once as a sample when the slider stops
+$volTimer = New-Object System.Windows.Forms.Timer
+$volTimer.Interval = 400
+$volTimer.Add_Tick({ $volTimer.Stop(); $script:Alarm = $null; New-AlarmSound; Play-Alarm })
+$trkVolume.Add_ValueChanged({
+    $lblVolumeVal.Text = "$($trkVolume.Value)%"
+    if ($script:Loading) { return }
+    $volTimer.Stop(); $volTimer.Start()
+    Request-Save
+})
 $btnUpdate.Add_Click({ Test-Update -Manual })
 
 # Every setting is saved right after it changes
@@ -3797,184 +3709,10 @@ function Invoke-TrimMemory([string]$Why) {
 }
 
 # ============================================================
-#  Self-test: only for the automatic tests on GitHub (TIMER_SELFTEST=1).
-#  Goes through the main features by itself, then closes. The result is
-#  the last TEST line of timer.log: SELFTEST PASSED or SELFTEST FAILED.
-# ============================================================
-function Assert-Test([bool]$Ok, [string]$What, $Data) {
-    if ($Ok) { Write-Log 'INFO' 'TEST' "OK: $What" $Data }
-    else { $script:TestFails++; Write-Log 'ERROR' 'TEST' "FAILED: $What" $Data }
-}
-
-function Get-LastLogLine([string]$Pattern) {
-    for ($i = $script:LogRecent.Count - 1; $i -ge 0; $i--) {
-        if ($script:LogRecent[$i] -match $Pattern) { return $script:LogRecent[$i] }
-    }
-    return ''
-}
-
-function Start-SelfTest {
-    Write-Log 'INFO' 'TEST' 'Self-test started'
-    # No message boxes that wait for a click
-    function script:Ask-YesNo([string]$Text, [string]$Icon = 'Question') { Write-Log 'INFO' 'TEST' 'Question answered yes' ([ordered]@{ text = $Text }); return $true }
-    function script:Show-Info([string]$Text) { Write-Log 'INFO' 'TEST' 'Info box skipped' ([ordered]@{ text = $Text }) }
-    $script:TestFails = 0
-    $script:TestWeb = $null
-    $script:TestSteps = @(
-        @{ Name = 'countdown with a message'; Timeout = 6
-           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 1; $cmbCommand.Text = 'MSG: self test'; Start-Timer }
-           Until = { $script:State -eq 'idle' }
-           Check = {
-               $l = Get-LastLogLine 'DONE   COUNTDOWN 1 '
-               $late = 9999; if ($l -match 'late_ms=(-?\d+)') { $late = [int]$Matches[1] }
-               Assert-Test ($late -lt 60) 'countdown ends on time' ([ordered]@{ late_ms = $late }) } },
-        @{ Name = 'LOOP'; Timeout = 8
-           Do = { Set-CountdownValue 1; $cmbCommand.Text = 'LOOP'; Start-Timer }
-           Until = { $script:LoopCount -ge 2 }
-           Check = { Stop-Timer; Assert-Test ($script:State -eq 'idle') 'LOOP repeats and stops' ([ordered]@{ loops = $script:LoopCount }) } },
-        @{ Name = 'pause and resume'; Timeout = 3
-           Do = {
-               Set-CountdownValue 5; $cmbCommand.Text = ''; Start-Timer
-               Switch-Pause; Assert-Test ($script:State -eq 'paused') 'pause' $null
-               Switch-Pause; Assert-Test ($script:State -eq 'running') 'resume' $null
-               Stop-Timer; Assert-Test ($script:State -eq 'idle') 'cancel' $null } },
-        @{ Name = 'stopwatch'; Timeout = 3
-           Do = { Set-Mode 'STOPWATCH'; Start-Timer; Add-Lap }
-           Until = { ((Get-Date) - $script:TestStepStart).TotalSeconds -gt 0.6 }
-           Check = { $el = Get-StopwatchElapsed; Stop-Timer; Assert-Test ($el.TotalSeconds -gt 0.5 -and $script:LapCount -eq 1) 'stopwatch counts' ([ordered]@{ elapsed_s = $el }) } },
-        @{ Name = 'pomodoro'; Timeout = 5
-           Do = { Set-Mode 'POMODORO'; Start-Timer; $script:EndTime = Get-Date }
-           Until = { $script:Phase -eq 'break' }
-           Check = { Assert-Test ($script:Done -eq 1) 'pomodoro goes to the break' $null; Stop-Timer } },
-        @{ Name = 'at a time'; Timeout = 5
-           Do = { Set-Mode 'CLOCK'; $dtClock.Value = (Get-Date).AddMinutes(5); $cmbCommand.Text = ''; Start-Timer
-                  Assert-Test ($script:RunMode -eq 'CLOCK' -and $script:Total -gt 200) 'at a time starts' ([ordered]@{ total = $script:Total })
-                  $script:EndTime = (Get-Date).AddMilliseconds(300) }
-           Until = { $script:State -eq 'idle' } },
-        @{ Name = 'when a program starts'; Timeout = 10
-           Do = { Set-Mode 'PSTART'; $cmbProc.Text = 'PING'; $cmbCommand.Text = ''; Start-Timer
-                  Start-Process ping.exe -ArgumentList '-n 4 127.0.0.1' -WindowStyle Hidden }
-           Until = { $script:State -eq 'idle' }
-           Check = { Assert-Test ((Get-LastLogLine 'PSTART PING ') -ne '') 'program start found' $null } },
-        @{ Name = 'when a program closes'; Timeout = 12
-           Do = { Start-Process ping.exe -ArgumentList '-n 3 127.0.0.1' -WindowStyle Hidden; Start-Sleep -Milliseconds 300
-                  Set-Mode 'PROCESS'; $cmbProc.Text = 'PING'; $cmbCommand.Text = ''; Start-Timer }
-           Until = { $script:State -eq 'idle' }
-           Check = { Assert-Test ((Get-LastLogLine 'PROC   PING ') -ne '') 'program close found' $null } },
-        @{ Name = 'languages'
-           Do = { foreach ($code in @($script:LangNames.Keys)) {
-                      Set-Language $code
-                      Assert-Test ([bool](T 'mProcStart') -and $cmbMode.Items.Count -eq 6) "language $code" $null }
-                  Set-Language 'en' } },
-        @{ Name = 'tabs'
-           Do = { foreach ($t in $tabStats, $tabLog, $tabTools, $tabAbout, $tabTimer) { $tabs.SelectedTab = $t }
-                  Update-Stats
-                  Assert-Test ([int]$valTimers.Text -ge 3) 'statistics count the timers' ([ordered]@{ timers = $valTimers.Text }) } },
-        @{ Name = 'theme and colors'
-           Do = { $chkDark.Checked = -not $chkDark.Checked; $chkDark.Checked = -not $chkDark.Checked
-                  for ($i = 0; $i -lt $script:Accents.Count; $i++) { $cmbAccent.SelectedIndex = $i }
-                  $cmbAccent.SelectedIndex = 0 } },
-        @{ Name = 'mini timer'
-           Do = { Show-Mini; Assert-Test $mini.Visible 'mini timer shows' $null
-                  $cmbMiniSize.SelectedIndex = 2; $trkOpacity.Value = 50; $chkClickThrough.Checked = $true; $chkClickThrough.Checked = $false
-                  Show-MainWindow; Assert-Test ($form.Visible -and -not $mini.Visible) 'main window comes back' $null } },
-        @{ Name = 'game mode'
-           Do = { Assert-Test (-not (Test-GameMode 'self-test')) 'no game: game mode stays off' $null } },
-        @{ Name = 'settings'
-           Do = { Save-Settings; $o = Read-SettingsFile $script:Settings
-                  Assert-Test ($null -ne $o -and $null -ne $o.awake -and $null -ne $o.wake -and [string]$o.mode) 'settings saved and read' $null
-                  Use-Settings $o } },
-        @{ Name = 'profiles'
-           Do = { Use-Profile $script:Profiles[0]; Assert-Test ($script:Profiles.Count -ge 1) 'profile loads' $null } },
-        @{ Name = 'keep awake and wake timer'
-           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 30; $cmbCommand.Text = ''; Start-Timer
-                  if ($script:HasNative) {
-                      Assert-Test $script:AwakeOn 'PC kept awake' $null
-                      Assert-Test ($script:WakeAt -eq $script:EndTime) 'wake timer set' $null
-                  }
-                  Stop-Timer
-                  Assert-Test (-not $script:AwakeOn -and $script:WakeAt -eq [DateTime]::MinValue) 'awake and wake removed after cancel' $null } },
-        @{ Name = 'download in the background'; Timeout = 25
-           Do = { Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases/latest", $null, 20000) {
-                      param($r, $e) $script:TestWeb = @{ R = $r; E = $e } } }
-           Until = { $null -ne $script:TestWeb }
-           Check = { Assert-Test ((-not $script:TestWeb.E) -and ([string]$script:TestWeb.R -match 'tag_name')) 'GitHub answer read' ([ordered]@{ error = $script:TestWeb.E }) } },
-        @{ Name = 'log parts'
-           Do = { $old = $script:LogMaxBytes
-                  $script:LogMaxBytes = 30KB
-                  for ($i = 0; $i -lt 400; $i++) { Write-Log 'DEBUG' 'TEST' 'Filler line' ([ordered]@{ i = $i; pad = ('x' * 60) }) }
-                  $script:LogMaxBytes = $old
-                  Assert-Test (Test-Path -LiteralPath ($script:LogFile + '.1')) 'log moves to timer.log.1' $null
-                  Update-Stats
-                  Assert-Test ([int]$valTimers.Text -ge 3) 'statistics read all log parts' ([ordered]@{ timers = $valTimers.Text }) } },
-        @{ Name = 'memory'
-           Do = { Invoke-TrimMemory 'self-test' } }
-    )
-    $script:TestIndex = -1
-    $script:TestWaiting = $false
-    $script:TestStepStart = Get-Date
-    $script:TestTimer = New-Object System.Windows.Forms.Timer
-    $script:TestTimer.Interval = 200
-    $script:TestTimer.Add_Tick({ Step-SelfTest })
-    $script:TestTimer.Start()
-    # Never longer than 3 minutes
-    $script:TestDog = New-Object System.Windows.Forms.Timer
-    $script:TestDog.Interval = 180000
-    $script:TestDog.Add_Tick({ $script:TestDog.Stop(); $script:TestFails++; Write-Log 'ERROR' 'TEST' 'Self-test took too long'; Stop-SelfTest })
-    $script:TestDog.Start()
-}
-
-function Step-SelfTest {
-    $script:TestTimer.Stop()
-    try {
-        if ($script:TestWaiting) {
-            $st = $script:TestSteps[$script:TestIndex]
-            $limit = $(if ($st.Timeout) { $st.Timeout } else { 10 })
-            if ($st.Until -and -not [bool](& $st.Until)) {
-                if (((Get-Date) - $script:TestStepStart).TotalSeconds -le $limit) { $script:TestTimer.Start(); return }
-                Assert-Test $false "$($st.Name): did not finish" ([ordered]@{ state = $script:State; mode = $script:RunMode })
-                if ($script:State -ne 'idle') { Stop-Timer }
-            } elseif ($st.Check) { & $st.Check }
-            $script:TestWaiting = $false
-        }
-        $script:TestIndex++
-        if ($script:TestIndex -ge $script:TestSteps.Count) { Stop-SelfTest; return }
-        $st = $script:TestSteps[$script:TestIndex]
-        Write-Log 'INFO' 'TEST' "Step: $($st.Name)"
-        $script:TestStepStart = Get-Date
-        & $st.Do
-        $script:TestWaiting = $true
-    } catch {
-        $script:TestFails++
-        $d = Get-ErrorData $_
-        $d.step = [string]$script:TestSteps[[Math]::Max(0, $script:TestIndex)].Name
-        Write-Log 'ERROR' 'TEST' 'Step failed with an error' $d
-        $script:TestWaiting = $false
-        if ($script:State -ne 'idle') { try { Stop-Timer } catch { } }
-    }
-    $script:TestTimer.Start()
-}
-
-function Stop-SelfTest {
-    $script:TestTimer.Stop()
-    $script:TestDog.Stop()
-    Write-PSErrors
-    $mine = @($script:LogRecent | Where-Object { $_.Contains(" #$($script:SessionId) ") })
-    $problems = @($mine | Where-Object { $_ -match '^\[[^\]]+\] ERROR ' -or $_ -match '^\[[^\]]+\] WARN  #\w+ PS ' })
-    if ($script:TestFails -eq 0 -and $problems.Count -eq 0) {
-        Write-Log 'INFO' 'TEST' 'SELFTEST PASSED' ([ordered]@{ steps = $script:TestSteps.Count })
-    } else {
-        Write-Log 'ERROR' 'TEST' 'SELFTEST FAILED' ([ordered]@{ failed_checks = $script:TestFails; problem_lines = $problems.Count })
-    }
-    foreach ($f in @([System.Windows.Forms.Application]::OpenForms)) { if ($f -ne $form -and $f -ne $mini) { try { $f.Close() } catch { } } }
-    $script:ExitReason = 'self-test finished'
-    $script:Deleted = $true
-    $form.Close()
-}
-
-# ============================================================
 #  Start
 # ============================================================
+# Automatic tests on GitHub only: tests\SelfTest.ps1 is copied next to Timer and loaded
+if ($env:TIMER_SELFTEST -eq '1') { . (Join-Path $script:Root 'SelfTest.ps1') }
 # Errors in buttons and timers are written to the log instead of a crash window
 [System.Windows.Forms.Application]::add_ThreadException({
     param($s, $e)
@@ -4042,12 +3780,6 @@ if ($saved) {
             }
         }
     }
-} else {
-    # First start: take over config.bat from the batch version
-    $oldConfig = Join-Path $script:Root 'config.bat'
-    if (Test-Path $oldConfig) {
-        try { Use-Profile (Read-BatchConfig $oldConfig); $lblStatus.Text = T 'importedOld' } catch { }
-    }
 }
 # Updated from an older version that was not installed (it already has settings):
 # install it once, with shortcuts, and continue in the installed copy.
@@ -4087,7 +3819,7 @@ $form.Add_Shown({
             Show-Info (TF 'setupFailed' $_.Exception.Message)
         }
     }
-    Remove-OldFiles; Save-Settings
+    Save-Settings
     $aw = [Diagnostics.Stopwatch]::StartNew()
     New-AlarmSound
     Write-Log 'DEBUG' 'APP' 'Alarm ready' ([ordered]@{ ms = $aw.ElapsedMilliseconds })
