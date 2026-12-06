@@ -146,6 +146,8 @@ namespace TimerApp {
         static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr routine, IntPtr arg, bool resume);
         [DllImport("kernel32.dll")]
         static extern bool CancelWaitableTimer(IntPtr timer);
+        [DllImport("kernel32.dll")]
+        static extern void SetLastError(uint code);
         static IntPtr wakeTimer = IntPtr.Zero;
         // Asks Windows to wake the PC from sleep at this time. Returns 0 when it worked,
         // otherwise the Windows error code (50: this PC cannot wake by timer).
@@ -155,6 +157,7 @@ namespace TimerApp {
                 if (wakeTimer == IntPtr.Zero) wakeTimer = CreateWaitableTimer(IntPtr.Zero, true, null);
                 if (wakeTimer == IntPtr.Zero) return Marshal.GetLastWin32Error();
                 long due = when.ToUniversalTime().ToFileTimeUtc();
+                SetLastError(0);
                 if (!SetWaitableTimer(wakeTimer, ref due, 0, IntPtr.Zero, IntPtr.Zero, true)) return Marshal.GetLastWin32Error();
                 int e = Marshal.GetLastWin32Error();
                 return e == 50 ? 50 : 0;

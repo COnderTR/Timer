@@ -201,6 +201,8 @@ namespace TimerApp {
         static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr routine, IntPtr arg, bool resume);
         [DllImport("kernel32.dll")]
         static extern bool CancelWaitableTimer(IntPtr timer);
+        [DllImport("kernel32.dll")]
+        static extern void SetLastError(uint code);
         static IntPtr wakeTimer = IntPtr.Zero;
         // Asks Windows to wake the PC from sleep at this time. Returns 0 when it worked,
         // otherwise the Windows error code (50: this PC cannot wake by timer).
@@ -210,6 +212,7 @@ namespace TimerApp {
                 if (wakeTimer == IntPtr.Zero) wakeTimer = CreateWaitableTimer(IntPtr.Zero, true, null);
                 if (wakeTimer == IntPtr.Zero) return Marshal.GetLastWin32Error();
                 long due = when.ToUniversalTime().ToFileTimeUtc();
+                SetLastError(0);
                 if (!SetWaitableTimer(wakeTimer, ref due, 0, IntPtr.Zero, IntPtr.Zero, true)) return Marshal.GetLastWin32Error();
                 int e = Marshal.GetLastWin32Error();
                 return e == 50 ? 50 : 0;
@@ -1214,6 +1217,7 @@ $script:ProcCheck = [DateTime]::MinValue
 $script:ProcKnown = @{}        # PSTART: ids of the program that were already running
 $script:AwakeOn  = $false
 $script:WakeAt   = [DateTime]::MinValue
+$script:WakeWarned = $false
 $script:EndArmed = $false
 $script:Loading  = $false
 $script:Deleted  = $false
@@ -2077,7 +2081,11 @@ function Update-WakeTimer {
         try { $code = [TimerApp.Native]::SetWake($script:EndTime) } catch { }
         $script:WakeAt = $script:EndTime
         if ($code -eq 0) { Write-Log 'INFO' 'APP' 'Wake timer set' ([ordered]@{ at = $script:EndTime }) }
-        elseif ($code -eq 50) { Write-Log 'WARN' 'APP' 'This PC cannot wake from sleep by a timer' ([ordered]@{ at = $script:EndTime; code = $code }) }
+        elseif ($code -eq 50) {
+            # Said once per start; after that only as a detail
+            Write-Log $(if ($script:WakeWarned) { 'DEBUG' } else { 'WARN' }) 'APP' 'This PC cannot wake from sleep by a timer' ([ordered]@{ at = $script:EndTime; code = $code })
+            $script:WakeWarned = $true
+        }
         else { Write-Log 'WARN' 'APP' 'Wake timer could not be set' ([ordered]@{ at = $script:EndTime; code = $code }) }
     } elseif ($script:WakeAt -ne [DateTime]::MinValue) {
         try { [TimerApp.Native]::CancelWake() } catch { }
