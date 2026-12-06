@@ -427,6 +427,7 @@ function Move-LogFiles {
 }
 
 function Add-LogLine([string]$Line) {
+    if ($script:NoLog) { return }   # Timer is being deleted: the log must not come back
     $script:LogWrites++
     # Check the size now and then (every 50 lines and on the first one)
     if ($script:LogWrites % 50 -eq 1) {
@@ -2604,23 +2605,36 @@ function Clear-TimerLog {
     Update-LogView
 }
 
+function Start-CleanupAfterExit([string[]]$Paths, [string]$Folder, [bool]$WholeFolder) {
+    # Timer.exe (and its folder) are in use while Timer runs. A small script waits until
+    # this Timer has really closed (also while a message box is still open), then deletes them.
+    $cmdFile = Join-Path $env:TEMP ('timer_cleanup_{0}.cmd' -f $PID)
+    $lines = @('@echo off', 'set n=0', ':wait', 'timeout /t 1 /nobreak >nul', 'set /a n+=1',
+        ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 900 goto wait' -f $PID))
+    foreach ($f in $Paths) { $lines += ('del /f /q "{0}" >nul 2>&1' -f $f) }
+    if ($Folder) {
+        # Without /s, rd removes the folder only when it is empty (other files stay)
+        $lines += $(if ($WholeFolder) { 'rd /s /q "{0}" >nul 2>&1' -f $Folder } else { 'rd "{0}" >nul 2>&1' -f $Folder })
+    }
+    $lines += 'del "%~f0"'
+    [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
+    Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
+    Write-Log 'INFO' 'TOOLS' 'Clean-up after closing prepared' ([ordered]@{ script = $cmdFile; files = $Paths.Count; folder = $Folder; whole_folder = $WholeFolder })
+}
+
 function Remove-Timer {
     if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
     if (-not (Ask-YesNo (TF 'deleteQ' $script:Root) 'Warning')) { return }
     Write-Log 'INFO' 'TOOLS' 'Deleting Timer and its files' ([ordered]@{ folder = $script:Root; installed = (Test-Installed) })
-    $files = @(
-        'Timer.exe', 'Timer.ps1', 'Timer.bat', 'timer.ico', 'timer.json', 'timer.json.bak', 'profiles.json',
-        'timer.log', 'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log')
+    $paths = @('Timer.exe', 'Timer.ps1', 'Timer.bat', 'timer.ico', 'timer.json', 'timer.json.bak', 'profiles.json',
+        'timer.log', 'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log') | ForEach-Object { Join-Path $script:Root $_ }
+    if ($env:TIMER_EXE) { $paths = @($env:TIMER_EXE) + $paths }
+    Start-CleanupAfterExit $paths $script:Root $false
+    $script:NoLog = $true
     $tray.Visible = $false
-    foreach ($f in $files) {
-        Remove-Item -LiteralPath (Join-Path $script:Root $f) -Force -ErrorAction SilentlyContinue
-    }
-    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') -Force -ErrorAction SilentlyContinue
+    foreach ($f in $paths) { Remove-Item -LiteralPath $f -Force -ErrorAction Ignore }
+    Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') -Force -ErrorAction Ignore
     if (Test-Installed) { Remove-InstallInfo }
-    # Timer.exe is in use while it runs, so delete it right after it closes
-    if ($env:TIMER_EXE -and (Test-Path -LiteralPath $env:TIMER_EXE)) {
-        Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & del `"$($env:TIMER_EXE)`"" -WindowStyle Hidden
-    }
     [void][System.Windows.Forms.MessageBox]::Show((T 'deleted'), 'Timer')
     $script:Deleted = $true
     $script:ExitReason = 'Timer deleted'
@@ -2900,9 +2914,9 @@ function Get-OtherTimers([string]$Exe) {
 function Remove-InstallInfo {
     foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Timer.lnk'),
                      (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk'))) {
-        Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $p -Force -ErrorAction Ignore
     }
-    Remove-Item -Path $script:UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $script:UninstallKey -Recurse -Force -ErrorAction Ignore
 }
 
 function Show-Setup {
@@ -2946,7 +2960,8 @@ function Invoke-Uninstall {
     $dir = Split-Path -Parent $env:TIMER_EXE
     if ($dir.TrimEnd('\') -ieq $script:InstallDir.TrimEnd('\')) {
         # Only our own folder is removed, after this program has closed
-        Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & rd /s /q `"$dir`"" -WindowStyle Hidden
+        Start-CleanupAfterExit @() $dir $true
+        $script:NoLog = $true
     }
     [void][System.Windows.Forms.MessageBox]::Show((T 'uninstalled'), 'Timer')
 }
@@ -3249,6 +3264,8 @@ WHAT'S NEW IN 6.1
 - Added alarm volume in Settings
 - Removed importing from the old batch version
 - Removed unused code
+- Fixed "Delete Timer" leaving Timer.exe and the log behind
+- Fixed uninstalling failing when the message stayed open for a few seconds
 
 WHAT'S NEW IN 6.0
 - Added keeping the PC awake while a timer runs

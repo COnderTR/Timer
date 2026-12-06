@@ -116,6 +116,13 @@ function Start-SelfTest {
                   $trkVolume.Value = 0; Play-Alarm
                   Assert-Test ((Get-LastLogLine 'Alarm off \(volume 0\)') -ne '') 'volume 0 is silent' $null
                   $trkVolume.Value = 35 } },
+        @{ Name = 'clean-up after closing'
+           Do = { $d = Join-Path $script:Root 'cleanup-test'
+                  [void](New-Item -ItemType Directory -Path $d -Force)
+                  Set-Content -Path (Join-Path $d 'a.txt') -Value 'x'
+                  # Run-SelfTest.ps1 checks that this folder is gone after Timer has closed
+                  Start-CleanupAfterExit @((Join-Path $d 'a.txt')) $d $false
+                  Assert-Test (Test-Path (Join-Path $d 'a.txt')) 'nothing deleted while Timer runs' $null } },
         @{ Name = 'memory'
            Do = { Invoke-TrimMemory 'self-test' } }
     )

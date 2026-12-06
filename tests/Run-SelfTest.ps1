@@ -43,5 +43,10 @@ foreach ($l in $lines) {
 if (-not ($lines | Where-Object { $_ -match ' TEST     SELFTEST PASSED' })) {
     Write-Host '::error::No "SELFTEST PASSED" line in timer.log'; $failed = $true
 }
+# The clean-up script must delete its test folder after Timer has closed
+$cleanup = Join-Path $dir 'cleanup-test'
+for ($i = 0; $i -lt 30 -and (Test-Path $cleanup); $i++) { Start-Sleep -Milliseconds 500 }
+if (Test-Path $cleanup) { Write-Host '::error::The clean-up after closing did not delete cleanup-test'; $failed = $true }
+else { Write-Host 'Clean-up after closing worked' }
 if ($failed) { exit 1 }
 Write-Host "Self-test ($Mode) passed"
