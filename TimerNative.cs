@@ -60,10 +60,27 @@ namespace TimerApp {
         static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
         [DllImport("user32.dll")]
         static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-        // True only while a game runs in real (exclusive) full screen.
+        // True only while a game runs in real (exclusive) full screen and is the window in front.
         // Windowed / borderless full screen does not count (state 3 = Direct3D full screen).
+        // State 3 is for the whole PC: it also comes when that game is in the background or on
+        // the other screen, so the window in front must be the one covering its screen.
         public static bool IsFullscreen() {
-            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 3; } catch { }
+            try {
+                int s;
+                if (SHQueryUserNotificationState(out s) != 0 || s != 3) return false;
+                IntPtr h = GetForegroundWindow();
+                if (h == IntPtr.Zero || h == GetShellWindow()) return false;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+                RECT r;
+                if (!GetWindowRect(h, out r)) return false;
+                MONITORINFO mi = new MONITORINFO();
+                mi.Size = Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
+                return r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top &&
+                       r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
+            } catch { }
             return false;
         }
         // For the log: Windows notification state and the window in front.
