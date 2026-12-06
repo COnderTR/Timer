@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 6.1 by CanOnder - PowerShell version
+#  Timer 6.2 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -308,7 +308,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '6.1'
+$script:Version     = '6.2'
 $script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -3260,12 +3260,14 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 6.2
+- Fixed "Delete Timer" leaving Timer.exe and the log behind
+- Fixed uninstalling failing when the message stayed open for a few seconds
+
 WHAT'S NEW IN 6.1
 - Added alarm volume in Settings
 - Removed importing from the old batch version
 - Removed unused code
-- Fixed "Delete Timer" leaving Timer.exe and the log behind
-- Fixed uninstalling failing when the message stayed open for a few seconds
 
 WHAT'S NEW IN 6.0
 - Added keeping the PC awake while a timer runs
@@ -3389,7 +3391,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3 to 6.1 were made by Claude
+Versions 2.3 to 6.2 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
