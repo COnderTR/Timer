@@ -3,7 +3,7 @@
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
 Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
 
-**Current version: 4.3**
+**Current version: 4.4**
 
 ## Download
 
@@ -43,6 +43,7 @@ On an unsupported version, Timer shows the required and the current versions and
 | `Timer.ps1` | The whole program (PowerShell, UTF-8) |
 | `Timer.bat` | Starts `Timer.ps1` without the exe |
 | `Program.cs` | Source of `Timer.exe`: checks the Windows version, then runs `Timer.ps1` built into the exe |
+| `TimerNative.cs` | Windows helpers built into `Timer.exe` (taskbar progress, dark title bar, DPI). `Timer.ps1` has the same code for `Timer.bat` |
 | `timer.ico` | Icon |
 
 Settings, profiles and the log (`timer.json`, `profiles.json`, `timer.log`) are created
@@ -51,7 +52,7 @@ next to the program and are not part of this repository.
 ### Building Timer.exe
 
 ```
-csc /target:winexe /win32icon:timer.ico /resource:Timer.ps1,Timer.ps1 /out:Timer.exe Program.cs
+csc /target:winexe /win32icon:timer.ico /resource:Timer.ps1,Timer.ps1 /out:Timer.exe Program.cs TimerNative.cs
 ```
 
 (`csc` from .NET Framework 4, or `mcs` from Mono.)

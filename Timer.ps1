@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 4.3 by CanOnder - PowerShell version
+#  Timer 4.4 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -35,9 +35,9 @@ trap {
 }
 
 # ---------- Windows helpers: taskbar progress and taskbar icon ----------
-$script:HasNative = $false
-try {
-    Add-Type -TypeDefinition @'
+# Timer.exe already contains these helpers (fast start). Timer.bat compiles them once
+# and keeps the DLL in AppData, so later starts only load it.
+$script:NativeSource = @'
 using System;
 using System.Runtime.InteropServices;
 namespace TimerApp {
@@ -81,8 +81,25 @@ namespace TimerApp {
     }
 }
 '@
+$script:HasNative = $false
+try {
+    if (-not ('TimerApp.Native' -as [type])) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $hash = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:NativeSource)) | Select-Object -First 6 | ForEach-Object { $_.ToString('x2') }) -join '')
+        $sha.Dispose()
+        $cacheDir = Join-Path $env:LOCALAPPDATA 'TimerByCanOnder'
+        $dll = Join-Path $cacheDir "TimerNative-$hash.dll"
+        if (-not (Test-Path $dll)) {
+            if (-not (Test-Path $cacheDir)) { [void](New-Item -ItemType Directory -Path $cacheDir) }
+            Add-Type -TypeDefinition $script:NativeSource -OutputAssembly $dll -OutputType Library
+        }
+        Add-Type -Path $dll
+    }
     $script:HasNative = $true
-} catch { $script:HasNative = $false }
+} catch {
+    # Cache not usable: compile in memory like before
+    try { Add-Type -TypeDefinition $script:NativeSource; $script:HasNative = $true } catch { $script:HasNative = $false }
+}
 
 # Sharp text on high-DPI screens (125%, 150%...): Windows must not stretch the window.
 # Sizes are then multiplied by $script:Scale (see S and New-Control).
@@ -100,7 +117,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '4.3'
+$script:Version     = '4.4'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -2053,6 +2070,10 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 4.4
+- Added a faster start: Timer.exe has its Windows helpers built in,
+  and Timer.bat compiles them only once
+
 WHAT'S NEW IN 4.3
 - Added sharp text and correct sizes on high-DPI screens
 - Added saving of every setting right after it changes
@@ -2137,15 +2158,16 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3, 3.0, 3.1, 4.0, 4.1, 4.2 and 4.3 were made by Claude
+Versions 2.3, 3.0, 3.1, 4.0, 4.1, 4.2, 4.3 and 4.4 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
 this PowerShell window, made the exe version in 3.1,
 added the new modes, themes and languages in 4.0,
 polished everything in 4.1,
-added automatic updates in 4.2
-and made them safer in 4.3.
+added automatic updates in 4.2,
+made them safer in 4.3
+and made Timer start faster in 4.4.
 "@ -replace "`r?`n", "`r`n")
 }
 
