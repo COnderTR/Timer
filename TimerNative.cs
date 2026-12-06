@@ -133,6 +133,72 @@ namespace TimerApp {
             ShowWindow(hwnd, 4);                                        // SW_SHOWNOACTIVATE
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // topmost, no move/size/activate
         }
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
+        // Keeps the PC from sleeping while a timer runs (the screen may still turn off).
+        // Must be called from the window thread.
+        public static bool KeepAwake(bool on) {
+            try { return SetThreadExecutionState(on ? 0x80000001u : 0x80000000u) != 0; } catch { return false; }
+        }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr CreateWaitableTimer(IntPtr attributes, bool manualReset, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr routine, IntPtr arg, bool resume);
+        [DllImport("kernel32.dll")]
+        static extern bool CancelWaitableTimer(IntPtr timer);
+        static IntPtr wakeTimer = IntPtr.Zero;
+        // Asks Windows to wake the PC from sleep at this time. Returns 0 when it worked,
+        // otherwise the Windows error code (50: this PC cannot wake by timer).
+        // Windows wakes only when "Allow wake timers" is on in the power options.
+        public static int SetWake(DateTime when) {
+            try {
+                if (wakeTimer == IntPtr.Zero) wakeTimer = CreateWaitableTimer(IntPtr.Zero, true, null);
+                if (wakeTimer == IntPtr.Zero) return Marshal.GetLastWin32Error();
+                long due = when.ToUniversalTime().ToFileTimeUtc();
+                if (!SetWaitableTimer(wakeTimer, ref due, 0, IntPtr.Zero, IntPtr.Zero, true)) return Marshal.GetLastWin32Error();
+                int e = Marshal.GetLastWin32Error();
+                return e == 50 ? 50 : 0;
+            } catch { return -1; }
+        }
+        public static void CancelWake() {
+            try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
+        }
+        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7)
+        public static byte[] AlarmWav() {
+            int rate = 22050;
+            double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+            System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
+            for (int k = 0; k < notes.GetLength(0); k++) {
+                double f = notes[k, 0];
+                int count = (int)(rate * notes[k, 1]);
+                for (int i = 0; i < count; i++) {
+                    if (f == 0) { samples.Add(0); continue; }
+                    double t = (double)i / rate;
+                    double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
+                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
+                    samples.Add((short)(11000 * v * fade));
+                }
+            }
+            System.IO.MemoryStream ms = new System.IO.MemoryStream();
+            System.IO.BinaryWriter w = new System.IO.BinaryWriter(ms);
+            int dataLen = samples.Count * 2;
+            w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + dataLen); w.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+            w.Write(System.Text.Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)1); w.Write((short)1);
+            w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(System.Text.Encoding.ASCII.GetBytes("data")); w.Write(dataLen);
+            foreach (short x in samples) w.Write(x);
+            w.Flush();
+            return ms.ToArray();
+        }
+        [DllImport("psapi.dll")]
+        static extern bool EmptyWorkingSet(IntPtr process);
+        // Frees memory that is not needed right now (lower number in Task Manager)
+        public static void TrimMemory() {
+            try {
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle);
+            } catch { }
+        }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }

@@ -1,5 +1,5 @@
 // ============================================================
-//  Timer.exe - Timer 5.3 by CanOnder
+//  Timer.exe - Timer 6.0 by CanOnder
 //  Timer.ps1 is built into this file. The exe checks that the
 //  computer can run it, then runs it inside this process, so
 //  the taskbar shows Timer and not PowerShell.
@@ -19,12 +19,12 @@ using System.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Timer")]
-[assembly: AssemblyDescription("Timer 5.3 by CanOnder")]
+[assembly: AssemblyDescription("Timer 6.0 by CanOnder")]
 [assembly: AssemblyProduct("Timer")]
 [assembly: AssemblyCompany("Can Onder")]
 [assembly: AssemblyCopyright("Can Onder 2021-2026")]
-[assembly: AssemblyVersion("5.3.0.0")]
-[assembly: AssemblyFileVersion("5.3.0.0")]
+[assembly: AssemblyVersion("6.0.0.0")]
+[assembly: AssemblyFileVersion("6.0.0.0")]
 
 static class Program
 {
@@ -57,6 +57,9 @@ static class Program
     {
         MessageBoxW(IntPtr.Zero, text, caption, icon);
     }
+
+    // Time from the start of Timer.exe until the script runs (written to the log)
+    static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
     [STAThread]
     static int Main(string[] args)
@@ -118,6 +121,14 @@ static class Program
         // Session with execution policy Bypass, like "-ExecutionPolicy Bypass"
         Type issType = sma.GetType("System.Management.Automation.Runspaces.InitialSessionState");
         object iss = FindMethod(issType, "CreateDefault", 0, true).Invoke(null, null);
+        // Timer never prints to a console, so the formatting files are not needed.
+        // Leaving them out makes the start faster.
+        try
+        {
+            object formats = issType.GetProperty("Formats").GetValue(iss, null);
+            formats.GetType().GetMethod("Clear", Type.EmptyTypes).Invoke(formats, null);
+        }
+        catch { }
         try
         {
             Type policy = sma.GetType("Microsoft.PowerShell.ExecutionPolicy");
@@ -144,6 +155,7 @@ static class Program
         object ps = FindMethod(psType, "Create", 0, true).Invoke(null, null);
         psType.GetProperty("Runspace", BindingFlags.Public | BindingFlags.Instance, null, null, Type.EmptyTypes, null).SetValue(ps, rs, null);
         FindMethod(psType, "AddScript", 1, false).Invoke(ps, new object[] { script });
+        Environment.SetEnvironmentVariable("TIMER_HOST_MS", Clock.ElapsedMilliseconds.ToString());
         FindMethod(psType, "Invoke", 0, false).Invoke(ps, null);
     }
 

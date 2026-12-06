@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 5.3 by CanOnder - PowerShell version
+#  Timer 6.0 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -11,9 +11,12 @@
 #    timer.history.log  timer results kept from log parts that were removed (for Statistics)
 # ============================================================
 
+# How long each part of the start takes (written to the log when the window opens)
+$script:BootWatch = [Diagnostics.Stopwatch]::StartNew()
+$script:Boot = [ordered]@{}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName Microsoft.VisualBasic
+# Microsoft.VisualBasic (InputBox) is loaded only when a profile is saved
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 # ---------- Compatibility check (Timer needs PowerShell 3.0 or newer) ----------
@@ -185,6 +188,72 @@ namespace TimerApp {
             ShowWindow(hwnd, 4);                                        // SW_SHOWNOACTIVATE
             SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // topmost, no move/size/activate
         }
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint flags);
+        // Keeps the PC from sleeping while a timer runs (the screen may still turn off).
+        // Must be called from the window thread.
+        public static bool KeepAwake(bool on) {
+            try { return SetThreadExecutionState(on ? 0x80000001u : 0x80000000u) != 0; } catch { return false; }
+        }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr CreateWaitableTimer(IntPtr attributes, bool manualReset, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr routine, IntPtr arg, bool resume);
+        [DllImport("kernel32.dll")]
+        static extern bool CancelWaitableTimer(IntPtr timer);
+        static IntPtr wakeTimer = IntPtr.Zero;
+        // Asks Windows to wake the PC from sleep at this time. Returns 0 when it worked,
+        // otherwise the Windows error code (50: this PC cannot wake by timer).
+        // Windows wakes only when "Allow wake timers" is on in the power options.
+        public static int SetWake(DateTime when) {
+            try {
+                if (wakeTimer == IntPtr.Zero) wakeTimer = CreateWaitableTimer(IntPtr.Zero, true, null);
+                if (wakeTimer == IntPtr.Zero) return Marshal.GetLastWin32Error();
+                long due = when.ToUniversalTime().ToFileTimeUtc();
+                if (!SetWaitableTimer(wakeTimer, ref due, 0, IntPtr.Zero, IntPtr.Zero, true)) return Marshal.GetLastWin32Error();
+                int e = Marshal.GetLastWin32Error();
+                return e == 50 ? 50 : 0;
+            } catch { return -1; }
+        }
+        public static void CancelWake() {
+            try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
+        }
+        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7)
+        public static byte[] AlarmWav() {
+            int rate = 22050;
+            double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+            System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
+            for (int k = 0; k < notes.GetLength(0); k++) {
+                double f = notes[k, 0];
+                int count = (int)(rate * notes[k, 1]);
+                for (int i = 0; i < count; i++) {
+                    if (f == 0) { samples.Add(0); continue; }
+                    double t = (double)i / rate;
+                    double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
+                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
+                    samples.Add((short)(11000 * v * fade));
+                }
+            }
+            System.IO.MemoryStream ms = new System.IO.MemoryStream();
+            System.IO.BinaryWriter w = new System.IO.BinaryWriter(ms);
+            int dataLen = samples.Count * 2;
+            w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + dataLen); w.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+            w.Write(System.Text.Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)1); w.Write((short)1);
+            w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+            w.Write(System.Text.Encoding.ASCII.GetBytes("data")); w.Write(dataLen);
+            foreach (short x in samples) w.Write(x);
+            w.Flush();
+            return ms.ToArray();
+        }
+        [DllImport("psapi.dll")]
+        static extern bool EmptyWorkingSet(IntPtr process);
+        // Frees memory that is not needed right now (lower number in Task Manager)
+        public static void TrimMemory() {
+            try {
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle);
+            } catch { }
+        }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }
@@ -216,6 +285,8 @@ try {
     try { Add-Type -TypeDefinition $script:NativeSource; $script:HasNative = $true } catch { $script:HasNative = $false; $script:NativeHow = 'not available'; $script:NativeError += ' / ' + $_.Exception.Message }
 }
 
+$script:Boot.native_ms = $script:BootWatch.ElapsedMilliseconds
+
 # Sharp text on high-DPI screens (125%, 150%...): Windows must not stretch the window.
 # Sizes are then multiplied by $script:Scale (see S and New-Control).
 if ($script:HasNative) { try { [void][TimerApp.Native]::SetProcessDPIAware() } catch { } }
@@ -232,8 +303,8 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '5.3'
-$script:VersionDate = '06/12/2026'
+$script:Version     = '6.0'
+$script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
 $script:LogFile     = Join-Path $script:Root 'timer.log'
@@ -260,7 +331,7 @@ $script:Alarm = $null   # alarm melody, made in New-AlarmSound
 # - area: APP, ENV, SETTINGS, PROFILE, TIMER, CMD, UI, GAME, MINI, STATS, TOOLS, UPDATE, INSTALL, LOG, PS
 # - the event, then after " | " details as key=value. Values with spaces are in "quotes"
 #   (a quote inside is written twice), line breaks are written as \n. Numbers use a dot.
-# Statistics use only TIMER lines that start with DONE, PROC, POMO, SWATCH or CANCEL,
+# Statistics use only TIMER lines that start with DONE, PROC, PSTART, POMO, SWATCH or CANCEL,
 # plus the old log lines of version 5.2 and before ([dd.MM.yyyy HH:mm:ss] TEXT).
 $script:Inv          = [Globalization.CultureInfo]::InvariantCulture
 $script:LogMaxBytes  = 1MB      # then the log moves to timer.log.1 and a new part starts
@@ -318,7 +389,7 @@ function Get-StatEntry([string]$Line) {
         if ($Line -notmatch '^\[(\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d)\] (.*)$') { return $null }
         $date = $Matches[1]; $text = $Matches[2]; $fmt = 'dd.MM.yyyy HH:mm:ss'
     }
-    if ($text -notmatch '^(DONE|PROC|POMO|SWATCH|CANCEL)\b') { return $null }
+    if ($text -notmatch '^(DONE|PROC|PSTART|POMO|SWATCH|CANCEL)\b') { return $null }
     $kind = $Matches[1]
     $d = [DateTime]::MinValue
     if (-not [DateTime]::TryParseExact($date, $fmt, $script:Inv, 'None', [ref]$d)) { return $null }
@@ -515,6 +586,13 @@ en = @{
     lapItem = 'Lap {0}    {1}    (+{2})'
     procLabel = 'Program:'; procRefresh = 'Refresh'
     procHint = 'Timer waits until this program closes, then runs the command.'
+    mProcStart = 'When a program starts'
+    procStartHint = 'Timer waits until this program starts (a new copy of it), then runs the command.'
+    procStartWaiting = 'Waiting for {0} to start'
+    endPStartCmd = '{0} started. Running the command.'; endPStartNo = '{0} started. Timer stopped.'
+    chkAwake = 'Keep the PC awake while a timer runs'
+    chkWake = 'Wake the PC from sleep when the time is up'
+    wakeTip = 'Works only when Allow wake timers is on in the Windows power options. Not from hibernation or when the PC is off.'
     cmdLabel = 'Command when the time is out (empty = only notify):'; cmdHelper = 'CMD Helper...'
     chkTray = 'Minimize to tray (background)'; chkPopup = 'Message box when time is out'
     grpProfile = 'Profiles'; profChoose = '(choose a profile)'; saveAs = 'Save as...'; delete = 'Delete'
@@ -630,6 +708,13 @@ tr = @{
     lapItem = 'Tur {0}    {1}    (+{2})'
     procLabel = 'Program:'; procRefresh = 'Yenile'
     procHint = 'Timer bu program kapanana kadar bekler, sonra komutu çalıştırır.'
+    mProcStart = 'Bir program açılınca'
+    procStartHint = 'Timer bu program açılana kadar (yeni bir kopyası) bekler, sonra komutu çalıştırır.'
+    procStartWaiting = '{0} açılması bekleniyor'
+    endPStartCmd = '{0} açıldı. Komut çalıştırılıyor.'; endPStartNo = '{0} açıldı. Timer durdu.'
+    chkAwake = 'Sayaç çalışırken bilgisayar uyumasın'
+    chkWake = 'Süre dolunca bilgisayarı uykudan uyandır'
+    wakeTip = 'Sadece Windows güç seçeneklerinde Uyandırma zamanlayıcılarına izin ver açıksa çalışır. Hazırda bekletmede veya bilgisayar kapalıyken çalışmaz.'
     cmdLabel = 'Süre bitince çalışacak komut (boş = sadece bildir):'; cmdHelper = 'CMD Yardımcısı...'
     chkTray = 'Simge durumunda tepsiye git'; chkPopup = 'Süre bitince mesaj kutusu'
     grpProfile = 'Profiller'; profChoose = '(profil seç)'; saveAs = 'Kaydet...'; delete = 'Sil'
@@ -745,6 +830,13 @@ de = @{
     lapItem = 'Runde {0}    {1}    (+{2})'
     procLabel = 'Programm:'; procRefresh = 'Aktualisieren'
     procHint = 'Timer wartet, bis dieses Programm beendet ist, und führt dann den Befehl aus.'
+    mProcStart = 'Wenn ein Programm startet'
+    procStartHint = 'Timer wartet, bis dieses Programm startet (eine neue Instanz), und führt dann den Befehl aus.'
+    procStartWaiting = 'Warte, bis {0} startet'
+    endPStartCmd = '{0} wurde gestartet. Der Befehl wird ausgeführt.'; endPStartNo = '{0} wurde gestartet. Timer angehalten.'
+    chkAwake = 'PC wach halten, solange ein Timer läuft'
+    chkWake = 'PC aus dem Energiesparmodus wecken, wenn die Zeit um ist'
+    wakeTip = 'Funktioniert nur, wenn Zeitgeber zur Aktivierung zulassen in den Energieoptionen an ist. Nicht aus dem Ruhezustand oder wenn der PC aus ist.'
     cmdLabel = 'Befehl bei Ablauf (leer = nur benachrichtigen):'; cmdHelper = 'CMD-Hilfe...'
     chkTray = 'In den Infobereich minimieren'; chkPopup = 'Meldung bei Ablauf'
     grpProfile = 'Profile'; profChoose = '(Profil wählen)'; saveAs = 'Speichern...'; delete = 'Löschen'
@@ -860,6 +952,13 @@ ru = @{
     lapItem = 'Круг {0}    {1}    (+{2})'
     procLabel = 'Программа:'; procRefresh = 'Обновить'
     procHint = 'Таймер ждёт закрытия этой программы, затем выполняет команду.'
+    mProcStart = 'Когда программа запустится'
+    procStartHint = 'Таймер ждёт запуска этой программы (новой копии), затем выполняет команду.'
+    procStartWaiting = 'Ожидание запуска {0}'
+    endPStartCmd = '{0} запущена. Выполняется команда.'; endPStartNo = '{0} запущена. Таймер остановлен.'
+    chkAwake = 'Не давать ПК уснуть, пока работает таймер'
+    chkWake = 'Будить ПК из сна, когда время вышло'
+    wakeTip = 'Работает, только если в электропитании Windows включены таймеры пробуждения. Не работает из гибернации или при выключенном ПК.'
     cmdLabel = 'Команда по окончании (пусто = только уведомить):'; cmdHelper = 'Помощник CMD...'
     chkTray = 'Сворачивать в трей'; chkPopup = 'Окно сообщения по окончании'
     grpProfile = 'Профили'; profChoose = '(выберите профиль)'; saveAs = 'Сохранить...'; delete = 'Удалить'
@@ -975,6 +1074,13 @@ zh = @{
     lapItem = '第 {0} 圈    {1}    (+{2})'
     procLabel = '程序：'; procRefresh = '刷新'
     procHint = '计时器会等待该程序关闭，然后运行命令。'
+    mProcStart = '程序启动时'
+    procStartHint = '计时器会等待该程序启动（新的实例），然后运行命令。'
+    procStartWaiting = '等待 {0} 启动'
+    endPStartCmd = '{0} 已启动。正在运行命令。'; endPStartNo = '{0} 已启动。计时器已停止。'
+    chkAwake = '计时器运行时阻止电脑睡眠'
+    chkWake = '时间到时将电脑从睡眠中唤醒'
+    wakeTip = '仅在 Windows 电源选项中允许使用唤醒定时器时有效。休眠或关机时无效。'
     cmdLabel = '时间到时运行的命令（留空 = 仅通知）：'; cmdHelper = 'CMD 助手...'
     chkTray = '最小化到托盘（后台）'; chkPopup = '时间到时显示消息框'
     grpProfile = '配置文件'; profChoose = '（选择配置文件）'; saveAs = '另存为...'; delete = '删除'
@@ -1082,8 +1188,11 @@ zh = @{
 }
 }
 
+$script:Boot.languages_ms = $script:BootWatch.ElapsedMilliseconds
+
 # ---------------- state ----------------
-$script:ModeKeys = @('COUNTDOWN', 'CLOCK', 'POMODORO', 'STOPWATCH', 'PROCESS')
+# PSTART = when a program starts (added in 5.4, so it is last and old settings keep their mode)
+$script:ModeKeys = @('COUNTDOWN', 'CLOCK', 'POMODORO', 'STOPWATCH', 'PROCESS', 'PSTART')
 $script:LangCode = 'en'
 $script:Dark     = $false
 $script:State    = 'idle'      # idle, running, paused
@@ -1102,6 +1211,10 @@ $script:LapCount = 0
 $script:ProcName = ''
 $script:ProcSince = [DateTime]::MinValue
 $script:ProcCheck = [DateTime]::MinValue
+$script:ProcKnown = @{}        # PSTART: ids of the program that were already running
+$script:AwakeOn  = $false
+$script:WakeAt   = [DateTime]::MinValue
+$script:EndArmed = $false
 $script:Loading  = $false
 $script:Deleted  = $false
 $script:Profiles = New-Object System.Collections.ArrayList
@@ -1125,6 +1238,18 @@ function TF([string]$Key) {
 # ---------- alarm melody (made here, no sound file needed) ----------
 function New-AlarmSound {
     if ($script:Alarm) { return }
+    if ($script:HasNative) {
+        try {
+            $bytes = [TimerApp.Native]::AlarmWav()
+            $script:Alarm = New-Object System.Media.SoundPlayer((New-Object System.IO.MemoryStream(,$bytes)))
+            $script:Alarm.Load()
+            Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ bytes = $bytes.Length; by = 'helper' })
+            return
+        } catch {
+            $script:Alarm = $null
+            Write-Log 'WARN' 'UI' 'Alarm melody from the helper failed, trying the slow way' (Get-ErrorData $_)
+        }
+    }
     try {
         $rate = 22050
         # C6 E6 G6 C7 - pause - G6 C7
@@ -1416,14 +1541,15 @@ function Set-Language([string]$Code) {
     $lblMode.Text = T 'mode'
     $i = $cmbMode.SelectedIndex
     $cmbMode.Items.Clear()
-    [void]$cmbMode.Items.AddRange(@((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess')))
+    [void]$cmbMode.Items.AddRange(@((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess'), (T 'mProcStart')))
     $cmbMode.SelectedIndex = [Math]::Max(0, $i)
 
     $lblH.Text = T 'hours'; $lblM.Text = T 'minutes'; $lblS.Text = T 'seconds'
     $lblClockHint.Text = T 'clockHint'
     $lblWork.Text = T 'pWork'; $lblBreak.Text = T 'pBreak'; $lblLong.Text = T 'pLong'; $lblRounds.Text = T 'pRounds'
     $lblLapHint.Text = T 'lapHint'
-    $lblProc.Text = T 'procLabel'; $btnProcRefresh.Text = T 'procRefresh'; $lblProcHint.Text = T 'procHint'
+    $lblProc.Text = T 'procLabel'; $btnProcRefresh.Text = T 'procRefresh'
+    $lblProcHint.Text = $(if ((Get-Mode) -eq 'PSTART') { T 'procStartHint' } else { T 'procHint' })
     $lblCommand.Text = T 'cmdLabel'; $btnHelper.Text = T 'cmdHelper'
     $tips.SetToolTip($cmbCommand, (T 'cmdTip')); $tips.SetToolTip($lblCommand, (T 'cmdTip'))
     $chkSound.Text = T 'chkSound'; $chkBeep.Text = T 'chkBeep'; $chkTray.Text = T 'chkTray'; $chkPopup.Text = T 'chkPopup'
@@ -1452,6 +1578,7 @@ function Set-Language([string]$Code) {
     $btnDelete.Text = T 'del';      $script:ToolHelp[3].Text = T 'delHelp'
     Update-InstallRow
     $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'; $tips.SetToolTip($chkGame, (T 'gameTip'))
+    $chkAwake.Text = T 'chkAwake'; $chkWake.Text = T 'chkWake'; $tips.SetToolTip($chkWake, (T 'wakeTip'))
     $ai = $cmbAccent.SelectedIndex
     $cmbAccent.Items.Clear()
     foreach ($a in $script:Accents) { [void]$cmbAccent.Items.Add((T $a.Key)) }
@@ -1584,7 +1711,7 @@ function Get-CountdownSeconds {
 function Use-Profile($P) {
     Set-Mode ([string]$P.mode)
     if ($P.mode -eq 'CLOCK') { Set-ClockValue $P.clock }
-    elseif ($P.mode -eq 'PROCESS') { $cmbProc.Text = [string]$P.process }
+    elseif ($P.mode -eq 'PROCESS' -or $P.mode -eq 'PSTART') { $cmbProc.Text = [string]$P.process }
     else { Set-CountdownValue ([int]$P.seconds) }
     $cmbCommand.Text = [string]$P.command
     $chkSound.Checked = $(if ($null -ne $P.sound) { [bool]$P.sound } else { [bool]$P.tts })
@@ -1599,6 +1726,7 @@ function Save-CurrentAsProfile {
     if ($mode -eq 'POMODORO' -or $mode -eq 'STOPWATCH') { Show-Info (T 'profNo'); return }
     $default = ''
     if ($cmbProfile.SelectedIndex -gt 0) { $default = [string]$cmbProfile.SelectedItem }
+    Add-Type -AssemblyName Microsoft.VisualBasic
     $name = [Microsoft.VisualBasic.Interaction]::InputBox((T 'profName'), (T 'saveProfile'), $default)
     if ([string]::IsNullOrWhiteSpace($name)) { return }
     $name = $name.Trim()
@@ -1658,6 +1786,8 @@ function Get-SettingsObject {
         updates = $chkUpdates.Checked
         accent = $script:AccentIndex
         game = $chkGame.Checked
+        awake = $chkAwake.Checked
+        wake = $chkWake.Checked
         miniSize = [int]$cmbMiniSize.SelectedIndex
         miniOpacity = [int]$trkOpacity.Value
         clickThrough = $chkClickThrough.Checked
@@ -1738,6 +1868,8 @@ function Use-Settings($o) {
         if ($null -ne $o.updates) { $chkUpdates.Checked = [bool]$o.updates }
         $script:Loading = $true
         if ($null -ne $o.game) { $chkGame.Checked = [bool]$o.game }
+        if ($null -ne $o.awake) { $chkAwake.Checked = [bool]$o.awake }
+        if ($null -ne $o.wake) { $chkWake.Checked = [bool]$o.wake }
         if ($null -ne $o.miniSize -and [int]$o.miniSize -ge 0 -and [int]$o.miniSize -le 2) { $cmbMiniSize.SelectedIndex = [int]$o.miniSize }
         if ($null -ne $o.miniOpacity) { $trkOpacity.Value = [Math]::Max(40, [Math]::Min(100, [int]$o.miniOpacity)) }
         if ($null -ne $o.clickThrough) { $chkClickThrough.Checked = [bool]$o.clickThrough }
@@ -1924,12 +2056,51 @@ function Update-Buttons {
     $miniCancel.Enabled = $running
 }
 
+function Set-KeepAwake([bool]$On) {
+    # The PC does not go to sleep while a timer runs (Settings > Keep the PC awake)
+    if (-not $script:HasNative) { return }
+    $want = $On -and $chkAwake.Checked
+    if ($want -eq $script:AwakeOn) { return }
+    $ok = $false
+    try { $ok = [TimerApp.Native]::KeepAwake($want) } catch { }
+    $script:AwakeOn = $want
+    Write-Log $(if ($ok) { 'INFO' } else { 'WARN' }) 'APP' $(if ($want) { 'PC kept awake while the timer runs' } else { 'PC may sleep again' }) ([ordered]@{ ok = $ok })
+}
+
+function Update-WakeTimer {
+    # Windows wakes the PC from sleep when the time is up (Settings > Wake the PC)
+    if (-not $script:HasNative) { return }
+    $timed = $script:State -eq 'running' -and @('COUNTDOWN', 'CLOCK', 'POMODORO') -contains $script:RunMode
+    if ($timed -and $chkWake.Checked) {
+        if ($script:WakeAt -eq $script:EndTime) { return }
+        $code = -1
+        try { $code = [TimerApp.Native]::SetWake($script:EndTime) } catch { }
+        $script:WakeAt = $script:EndTime
+        if ($code -eq 0) { Write-Log 'INFO' 'APP' 'Wake timer set' ([ordered]@{ at = $script:EndTime }) }
+        elseif ($code -eq 50) { Write-Log 'WARN' 'APP' 'This PC cannot wake from sleep by a timer' ([ordered]@{ at = $script:EndTime; code = $code }) }
+        else { Write-Log 'WARN' 'APP' 'Wake timer could not be set' ([ordered]@{ at = $script:EndTime; code = $code }) }
+    } elseif ($script:WakeAt -ne [DateTime]::MinValue) {
+        try { [TimerApp.Native]::CancelWake() } catch { }
+        $script:WakeAt = [DateTime]::MinValue
+        Write-Log 'DEBUG' 'APP' 'Wake timer removed'
+    }
+}
+
+function Reset-EndTimer {
+    # The exact-end timer (see Update-Display) is not needed any more
+    if ($endTimer) { $endTimer.Stop() }
+    $script:EndArmed = $false
+}
+
 function Set-Running([bool]$Running) {
     foreach ($c in $grpMode, $cmbCommand, $btnHelper, $grpProfile, $chkSound, $chkBeep, $chkTray, $chkPopup) {
         $c.Enabled = -not $Running
     }
     $btnStart.Enabled = -not $Running
+    Set-KeepAwake $Running
     if (-not $Running) {
+        Reset-EndTimer
+        Update-WakeTimer
         Update-ModePanels
         $tray.Text = 'Timer ' + $script:Version
         $form.Text = "Timer $($script:Version) by CanOnder"
@@ -1946,7 +2117,9 @@ function Start-Phase([int]$Seconds, [string]$Label) {
     Write-Log 'DEBUG' 'TIMER' 'Phase started' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; phase = $script:Phase; seconds = $Seconds; ends = $script:EndTime; label = $Label })
     $script:State    = 'running'
     $lblStatus.Text  = $Label
+    Reset-EndTimer
     Set-Running $true
+    Update-WakeTimer
     Update-Display
 }
 
@@ -2030,6 +2203,26 @@ function Start-Timer {
             Set-Running $true
             Set-TaskbarProgress 1 0 1
         }
+        'PSTART' {
+            $name = $cmbProc.Text.Trim()
+            if ($name -match '\.exe$') { $name = $name.Substring(0, $name.Length - 4) }
+            if (-not $name) { Write-Log 'INFO' 'TIMER' 'Not started: no program name'; Show-Info (T 'procEnter'); return }
+            Save-Settings -Backup
+            # Copies that already run do not count: Timer waits for a new one
+            $script:ProcKnown = @{}
+            foreach ($pr in (Get-WatchedProcess $name)) { $script:ProcKnown[$pr.Id] = $true }
+            $script:RunMode = $mode
+            $script:ProcName = $name
+            $script:ProcSince = Get-Date
+            $script:ProcCheck = Get-Date
+            $script:State = 'running'
+            $lblStatus.Text = TF 'procStartWaiting' $name
+            $d = Get-StartData $mode
+            $d.process = $name; $d.already_running = @($script:ProcKnown.Keys)
+            Write-TimerLog ('START  PSTART {0}, command: {1}' -f $name, $cmbCommand.Text) $d
+            Set-Running $true
+            Set-TaskbarProgress 1 0 1
+        }
         default {
             $secs = Get-StartSeconds
             if ($secs -le 0) { Write-Log 'INFO' 'TIMER' 'Not started: no time set' ([ordered]@{ mode = $mode }); Show-Info (T 'needTime'); return }
@@ -2074,10 +2267,13 @@ function Switch-Pause {
         $form.Text = 'Timer (' + (T 'paused') + ')'
         Set-TaskbarProgress 8 ($script:Total - $script:Left.TotalSeconds) $script:Total
         Write-TimerLog ('PAUSE  {0}' -f $script:RunMode) ([ordered]@{ phase = $script:Phase; left_s = $script:Left; total_s = $script:Total })
+        Reset-EndTimer
+        Update-WakeTimer
     } elseif ($script:State -eq 'paused') {
         $script:EndTime = (Get-Date).Add($script:Left)
         $script:State = 'running'
         Write-TimerLog ('RESUME {0}' -f $script:RunMode) ([ordered]@{ phase = $script:Phase; left_s = $script:Left; ends = $script:EndTime })
+        Update-WakeTimer
         $prefix = (T 'paused') + ' - '
         if ($lblStatus.Text.StartsWith($prefix)) { $lblStatus.Text = $lblStatus.Text.Substring($prefix.Length) }
         Update-Display
@@ -2118,7 +2314,7 @@ function Stop-Timer {
     $script:State = 'idle'
     if ($script:RunMode -eq 'POMODORO') { Write-TimerLog "POMODORO cancelled after $($script:Done) work rounds" ([ordered]@{ phase = $script:Phase; round = $script:Round }) }
     $cd = [ordered]@{ mode = $script:RunMode; reason = 'user' }
-    if ($script:RunMode -eq 'PROCESS') { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
+    if ($script:RunMode -eq 'PROCESS' -or $script:RunMode -eq 'PSTART') { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
     else { $cd.left_s = $left; $cd.total_s = $script:Total; $cd.loops = $script:LoopCount }
     Write-TimerLog 'CANCEL' $cd
     $lblStatus.Text = T 'cancelled'
@@ -2134,8 +2330,9 @@ function Complete-Command {
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
     $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
     # LOOP can stand alone or with other commands (they run, then the timer starts again)
-    $loop = ($parts -contains 'LOOP') -and $script:RunMode -ne 'PROCESS'
+    $loop = ($parts -contains 'LOOP') -and $script:RunMode -ne 'PROCESS' -and $script:RunMode -ne 'PSTART'
     switch ($script:RunMode) {
+        'PSTART'  { $text = $(if ($runs) { TF 'endPStartCmd' $script:ProcName } else { TF 'endPStartNo' $script:ProcName }) }
         'CLOCK'   { $text = $(if ($runs) { TF 'endClockCmd' $script:ClockText } else { TF 'endClockNo' $script:ClockText }) }
         'PROCESS' { $text = $(if ($runs) { TF 'endProcCmd' $script:ProcName } else { TF 'endProcNo' $script:ProcName }) }
         default   { $text = $(if ($runs) { T 'endTimeCmd' } else { T 'endTimeNo' }) }
@@ -2219,7 +2416,7 @@ function Update-Display {
         return
     }
 
-    if ($script:RunMode -eq 'PROCESS') {
+    if ($script:RunMode -eq 'PROCESS' -or $script:RunMode -eq 'PSTART') {
         $el = (Get-Date) - $script:ProcSince
         $text = Format-Seconds ([int]$el.TotalSeconds)
         Set-TimeText $text $script:Pal.Accent
@@ -2229,17 +2426,34 @@ function Update-Display {
         $tray.Text = $t
         if (((Get-Date) - $script:ProcCheck).TotalSeconds -ge 1) {
             $script:ProcCheck = Get-Date
-            if ((Get-WatchedProcess $script:ProcName).Count -eq 0) {
+            $now = @(Get-WatchedProcess $script:ProcName)
+            if ($script:RunMode -eq 'PROCESS' -and $now.Count -eq 0) {
                 $script:State = 'idle'
                 Write-TimerLog ('PROC   {0} {1}' -f $script:ProcName, [int]$el.TotalSeconds) ([ordered]@{ waited_s = $el; process = $script:ProcName })
                 Complete-Command
+            } elseif ($script:RunMode -eq 'PSTART') {
+                $new = @($now | Where-Object { -not $script:ProcKnown.ContainsKey($_.Id) })
+                if ($new.Count -gt 0) {
+                    $script:State = 'idle'
+                    $paths = @(); foreach ($fp in $new) { try { if ($fp.Path) { $paths += $fp.Path } } catch { } }
+                    Write-TimerLog ('PSTART {0} {1}' -f $script:ProcName, [int]$el.TotalSeconds) ([ordered]@{ waited_s = $el; process = $script:ProcName; pids = ($new | ForEach-Object { $_.Id }); paths = $paths })
+                    Complete-Command
+                }
             }
         }
         return
     }
 
-    $secs = [int][Math]::Ceiling(($script:EndTime - (Get-Date)).TotalSeconds)
-    if ($secs -lt 0) { $secs = 0 }
+    $msLeft = ($script:EndTime - (Get-Date)).TotalMilliseconds
+    $secs = [int][Math]::Ceiling($msLeft / 1000)
+    # A few milliseconds early counts as the end (the clock ticks in about 15 ms steps)
+    if ($secs -lt 0 -or $msLeft -le 15) { $secs = 0 }
+    # The last second: a one-shot timer fires at the exact end, not up to 100 ms later
+    if ($secs -gt 0 -and $msLeft -le 1100 -and -not $script:EndArmed) {
+        $endTimer.Interval = [Math]::Max(1, [int]$msLeft)
+        $endTimer.Start()
+        $script:EndArmed = $true
+    }
     $text = Format-Seconds $secs
     $color = $script:Pal.Accent
     # Last 10 seconds: red time
@@ -2363,12 +2577,13 @@ function Update-Stats {
         switch ($e.Kind) {
             'DONE'   { if ($inPeriod) { $timers++; $timerSec += $sec } }
             'PROC'   { if ($inPeriod) { $timers++; $timerSec += $sec } }
+            'PSTART' { if ($inPeriod) { $timers++; $timerSec += $sec } }
             'POMO'   { if ($inPeriod) { $pomo++; $focus += $sec } }
             'SWATCH' { if ($inPeriod) { $sw += $sec } }
             'CANCEL' { if ($inPeriod) { $cancel++ } }
             default  { $sec = 0 }
         }
-        if ($e.Kind -match '^(DONE|PROC|POMO|SWATCH)$' -and $days.ContainsKey($e.Date.Date)) {
+        if ($e.Kind -match '^(DONE|PROC|PSTART|POMO|SWATCH)$' -and $days.ContainsKey($e.Date.Date)) {
             $days[$e.Date.Date] += $sec
         }
     }
@@ -2884,7 +3099,7 @@ elseif ($env:TIMER_EXE -and (Test-Path $env:TIMER_EXE)) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Timer $($script:Version) by CanOnder"
-$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 620))
+$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 668))
 $form.AutoScaleMode = 'None'   # sizes are scaled by S
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
@@ -3066,7 +3281,7 @@ $btnFolder  = New-ToolRow 92
 $btnDelete  = New-ToolRow 134
 $btnInstall = New-ToolRow 176
 
-$grpSettings = New-Control System.Windows.Forms.GroupBox 10 218 455 210 ''
+$grpSettings = New-Control System.Windows.Forms.GroupBox 10 218 455 258 ''
 $lblLanguage = New-Control System.Windows.Forms.Label 12 26 110 20 ''
 $cmbLanguage = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbLanguage.DropDownStyle = 'DropDownList'
@@ -3077,14 +3292,18 @@ $cmbAccent.DropDownStyle = 'DropDownList'
 $chkDark = New-Control System.Windows.Forms.CheckBox 12 84 430 22 ''
 $chkGame = New-Control System.Windows.Forms.CheckBox 12 108 430 22 ''
 $chkGame.Checked = $true
-$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 132 430 22 ''
+$chkAwake = New-Control System.Windows.Forms.CheckBox 12 132 430 22 ''
+$chkAwake.Checked = $true
+$chkWake = New-Control System.Windows.Forms.CheckBox 12 156 430 22 ''
+$chkWake.Checked = $true
+$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 180 430 22 ''
 $chkUpdates.Checked = $true
-$btnUpdate = New-Control System.Windows.Forms.Button 12 162 240 30 ''
+$btnUpdate = New-Control System.Windows.Forms.Button 12 210 240 30 ''
 $btnUpdate.AutoEllipsis = $true
-foreach ($c in $chkDark, $chkGame, $chkUpdates) { $c.AutoEllipsis = $true }
-$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkUpdates, $btnUpdate))
+foreach ($c in $chkDark, $chkGame, $chkAwake, $chkWake, $chkUpdates) { $c.AutoEllipsis = $true }
+$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkAwake, $chkWake, $chkUpdates, $btnUpdate))
 
-$grpMini = New-Control System.Windows.Forms.GroupBox 10 434 455 122 ''
+$grpMini = New-Control System.Windows.Forms.GroupBox 10 482 455 122 ''
 $lblMiniSize = New-Control System.Windows.Forms.Label 12 26 110 20 ''
 $cmbMiniSize = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbMiniSize.DropDownStyle = 'DropDownList'
@@ -3121,6 +3340,14 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 6.0
+- Added keeping the PC awake while a timer runs
+- Added waking the PC from sleep when the time is up
+- Added the "When a program starts" mode
+- Added automatic tests on GitHub
+- Added a faster start and lower memory use
+- Fixed timers ending up to 0.1 seconds late
+
 WHAT'S NEW IN 5.3
 - Added a much more detailed log for finding problems
 - Added a filter to the Log tab
@@ -3235,7 +3462,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3 to 5.3 were made by Claude
+Versions 2.3 to 6.0 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
@@ -3288,6 +3515,11 @@ $tray.ContextMenuStrip = $trayMenu
 # Tick: 10 times a second (the stopwatch shows tenths); time comes from the real clock
 $ticker = New-Object System.Windows.Forms.Timer
 $ticker.Interval = 100
+# Fires once at the exact end of a countdown (set in Update-Display)
+$endTimer = New-Object System.Windows.Forms.Timer
+$endTimer.Add_Tick({ $endTimer.Stop(); $script:EndArmed = $false; Update-Display })
+
+$script:Boot.window_ms = $script:BootWatch.ElapsedMilliseconds
 
 # ============================================================
 #  Events
@@ -3298,8 +3530,9 @@ function Update-ModePanels {
     $pnlClock.Visible     = $mode -eq 'CLOCK'
     $pnlPomo.Visible      = $mode -eq 'POMODORO'
     $pnlStopwatch.Visible = $mode -eq 'STOPWATCH'
-    $pnlProcess.Visible   = $mode -eq 'PROCESS'
-    $usesCommand = $mode -eq 'COUNTDOWN' -or $mode -eq 'CLOCK' -or $mode -eq 'PROCESS'
+    $pnlProcess.Visible   = $mode -eq 'PROCESS' -or $mode -eq 'PSTART'
+    $lblProcHint.Text     = $(if ($mode -eq 'PSTART') { T 'procStartHint' } else { T 'procHint' })
+    $usesCommand = $mode -eq 'COUNTDOWN' -or $mode -eq 'CLOCK' -or $mode -eq 'PROCESS' -or $mode -eq 'PSTART'
     if ($script:State -eq 'idle') {
         $cmbCommand.Enabled = $usesCommand
         $btnHelper.Enabled = $usesCommand
@@ -3308,8 +3541,9 @@ function Update-ModePanels {
 }
 
 function Get-WatchedProcess([string]$Name) {
-    # Running programs with this name, but never this Timer window itself
-    return @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID })
+    # Running programs with this name, but never this Timer window itself.
+    # (GetProcessesByName gives an empty list instead of an error when none runs.)
+    return @([Diagnostics.Process]::GetProcessesByName($Name) | Where-Object { $_.Id -ne $PID })
 }
 
 function Update-ProcessList {
@@ -3324,7 +3558,7 @@ function Update-ProcessList {
 $cmbMode.Add_SelectedIndexChanged({
     if ($script:Loading) { return }
     Update-ModePanels
-    if ((Get-Mode) -eq 'PROCESS' -and $cmbProc.Items.Count -eq 0) { Update-ProcessList }
+    if (((Get-Mode) -eq 'PROCESS' -or (Get-Mode) -eq 'PSTART') -and $cmbProc.Items.Count -eq 0) { Update-ProcessList }
 })
 $btnProcRefresh.Add_Click({ Update-ProcessList })
 
@@ -3406,6 +3640,8 @@ $trkOpacity.Add_ValueChanged({
 })
 $chkClickThrough.Add_CheckedChanged({ if (-not $script:Loading) { if ($mini.Visible) { Set-MiniStyle }; Request-Save } })
 $chkGame.Add_CheckedChanged({ Request-Save })
+$chkAwake.Add_CheckedChanged({ if (-not $script:Loading) { Set-KeepAwake ($script:State -ne 'idle'); Request-Save } })
+$chkWake.Add_CheckedChanged({ if (-not $script:Loading) { Update-WakeTimer; Request-Save } })
 $btnUpdate.Add_Click({ Test-Update -Manual })
 
 # Every setting is saved right after it changes
@@ -3507,6 +3743,7 @@ $form.Add_Resize({
     if ($form.WindowState -eq 'Minimized' -and $chkTray.Checked) {
         Write-Log 'INFO' 'UI' 'Minimized to the tray'
         $form.Hide()
+        Invoke-TrimMemory 'minimized to the tray'
         Show-Balloon (T 'trayBalloon')
     }
 })
@@ -3529,12 +3766,203 @@ $form.Add_FormClosing({
         Write-TimerLog ('SWATCH {0}' -f [int](Get-StopwatchElapsed).TotalSeconds) ([ordered]@{ elapsed_s = (Get-StopwatchElapsed); reason = 'window closed' })
     }
     Write-ExitLog ([string]$e.CloseReason)
+    $script:State = 'idle'
+    Set-KeepAwake $false
+    Update-WakeTimer
     Save-Settings
     $ticker.Stop()
     $tray.Visible = $false
     $tray.Dispose()
     $mini.Close()
 })
+
+function Invoke-TrimMemory([string]$Why) {
+    # Gives memory that is not needed now back to Windows (lower number in Task Manager)
+    if (-not $script:HasNative) { return }
+    try {
+        $p = [Diagnostics.Process]::GetCurrentProcess()
+        $before = $p.WorkingSet64
+        [TimerApp.Native]::TrimMemory()
+        $p.Refresh()
+        Write-Log 'INFO' 'APP' 'Unused memory given back' ([ordered]@{ why = $Why; before_mb = [Math]::Round($before / 1MB, 1); after_mb = [Math]::Round($p.WorkingSet64 / 1MB, 1) })
+    } catch { Write-Log 'WARN' 'APP' 'Memory could not be given back' (Get-ErrorData $_) }
+}
+
+# ============================================================
+#  Self-test: only for the automatic tests on GitHub (TIMER_SELFTEST=1).
+#  Goes through the main features by itself, then closes. The result is
+#  the last TEST line of timer.log: SELFTEST PASSED or SELFTEST FAILED.
+# ============================================================
+function Assert-Test([bool]$Ok, [string]$What, $Data) {
+    if ($Ok) { Write-Log 'INFO' 'TEST' "OK: $What" $Data }
+    else { $script:TestFails++; Write-Log 'ERROR' 'TEST' "FAILED: $What" $Data }
+}
+
+function Get-LastLogLine([string]$Pattern) {
+    for ($i = $script:LogRecent.Count - 1; $i -ge 0; $i--) {
+        if ($script:LogRecent[$i] -match $Pattern) { return $script:LogRecent[$i] }
+    }
+    return ''
+}
+
+function Start-SelfTest {
+    Write-Log 'INFO' 'TEST' 'Self-test started'
+    # No message boxes that wait for a click
+    function script:Ask-YesNo([string]$Text, [string]$Icon = 'Question') { Write-Log 'INFO' 'TEST' 'Question answered yes' ([ordered]@{ text = $Text }); return $true }
+    function script:Show-Info([string]$Text) { Write-Log 'INFO' 'TEST' 'Info box skipped' ([ordered]@{ text = $Text }) }
+    $script:TestFails = 0
+    $script:TestWeb = $null
+    $script:TestSteps = @(
+        @{ Name = 'countdown with a message'; Timeout = 6
+           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 1; $cmbCommand.Text = 'MSG: self test'; Start-Timer }
+           Until = { $script:State -eq 'idle' }
+           Check = {
+               $l = Get-LastLogLine 'DONE   COUNTDOWN 1 '
+               $late = 9999; if ($l -match 'late_ms=(-?\d+)') { $late = [int]$Matches[1] }
+               Assert-Test ($late -lt 60) 'countdown ends on time' ([ordered]@{ late_ms = $late }) } },
+        @{ Name = 'LOOP'; Timeout = 8
+           Do = { Set-CountdownValue 1; $cmbCommand.Text = 'LOOP'; Start-Timer }
+           Until = { $script:LoopCount -ge 2 }
+           Check = { Stop-Timer; Assert-Test ($script:State -eq 'idle') 'LOOP repeats and stops' ([ordered]@{ loops = $script:LoopCount }) } },
+        @{ Name = 'pause and resume'; Timeout = 3
+           Do = {
+               Set-CountdownValue 5; $cmbCommand.Text = ''; Start-Timer
+               Switch-Pause; Assert-Test ($script:State -eq 'paused') 'pause' $null
+               Switch-Pause; Assert-Test ($script:State -eq 'running') 'resume' $null
+               Stop-Timer; Assert-Test ($script:State -eq 'idle') 'cancel' $null } },
+        @{ Name = 'stopwatch'; Timeout = 3
+           Do = { Set-Mode 'STOPWATCH'; Start-Timer; Add-Lap }
+           Until = { ((Get-Date) - $script:TestStepStart).TotalSeconds -gt 0.6 }
+           Check = { $el = Get-StopwatchElapsed; Stop-Timer; Assert-Test ($el.TotalSeconds -gt 0.5 -and $script:LapCount -eq 1) 'stopwatch counts' ([ordered]@{ elapsed_s = $el }) } },
+        @{ Name = 'pomodoro'; Timeout = 5
+           Do = { Set-Mode 'POMODORO'; Start-Timer; $script:EndTime = Get-Date }
+           Until = { $script:Phase -eq 'break' }
+           Check = { Assert-Test ($script:Done -eq 1) 'pomodoro goes to the break' $null; Stop-Timer } },
+        @{ Name = 'at a time'; Timeout = 5
+           Do = { Set-Mode 'CLOCK'; $dtClock.Value = (Get-Date).AddMinutes(5); $cmbCommand.Text = ''; Start-Timer
+                  Assert-Test ($script:RunMode -eq 'CLOCK' -and $script:Total -gt 200) 'at a time starts' ([ordered]@{ total = $script:Total })
+                  $script:EndTime = (Get-Date).AddMilliseconds(300) }
+           Until = { $script:State -eq 'idle' } },
+        @{ Name = 'when a program starts'; Timeout = 10
+           Do = { Set-Mode 'PSTART'; $cmbProc.Text = 'PING'; $cmbCommand.Text = ''; Start-Timer
+                  Start-Process ping.exe -ArgumentList '-n 4 127.0.0.1' -WindowStyle Hidden }
+           Until = { $script:State -eq 'idle' }
+           Check = { Assert-Test ((Get-LastLogLine 'PSTART PING ') -ne '') 'program start found' $null } },
+        @{ Name = 'when a program closes'; Timeout = 12
+           Do = { Start-Process ping.exe -ArgumentList '-n 3 127.0.0.1' -WindowStyle Hidden; Start-Sleep -Milliseconds 300
+                  Set-Mode 'PROCESS'; $cmbProc.Text = 'PING'; $cmbCommand.Text = ''; Start-Timer }
+           Until = { $script:State -eq 'idle' }
+           Check = { Assert-Test ((Get-LastLogLine 'PROC   PING ') -ne '') 'program close found' $null } },
+        @{ Name = 'languages'
+           Do = { foreach ($code in @($script:LangNames.Keys)) {
+                      Set-Language $code
+                      Assert-Test ([bool](T 'mProcStart') -and $cmbMode.Items.Count -eq 6) "language $code" $null }
+                  Set-Language 'en' } },
+        @{ Name = 'tabs'
+           Do = { foreach ($t in $tabStats, $tabLog, $tabTools, $tabAbout, $tabTimer) { $tabs.SelectedTab = $t }
+                  Update-Stats
+                  Assert-Test ([int]$valTimers.Text -ge 3) 'statistics count the timers' ([ordered]@{ timers = $valTimers.Text }) } },
+        @{ Name = 'theme and colors'
+           Do = { $chkDark.Checked = -not $chkDark.Checked; $chkDark.Checked = -not $chkDark.Checked
+                  for ($i = 0; $i -lt $script:Accents.Count; $i++) { $cmbAccent.SelectedIndex = $i }
+                  $cmbAccent.SelectedIndex = 0 } },
+        @{ Name = 'mini timer'
+           Do = { Show-Mini; Assert-Test $mini.Visible 'mini timer shows' $null
+                  $cmbMiniSize.SelectedIndex = 2; $trkOpacity.Value = 50; $chkClickThrough.Checked = $true; $chkClickThrough.Checked = $false
+                  Show-MainWindow; Assert-Test ($form.Visible -and -not $mini.Visible) 'main window comes back' $null } },
+        @{ Name = 'game mode'
+           Do = { Assert-Test (-not (Test-GameMode 'self-test')) 'no game: game mode stays off' $null } },
+        @{ Name = 'settings'
+           Do = { Save-Settings; $o = Read-SettingsFile $script:Settings
+                  Assert-Test ($null -ne $o -and $null -ne $o.awake -and $null -ne $o.wake -and [string]$o.mode) 'settings saved and read' $null
+                  Use-Settings $o } },
+        @{ Name = 'profiles'
+           Do = { Use-Profile $script:Profiles[0]; Assert-Test ($script:Profiles.Count -ge 1) 'profile loads' $null } },
+        @{ Name = 'keep awake and wake timer'
+           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 30; $cmbCommand.Text = ''; Start-Timer
+                  if ($script:HasNative) {
+                      Assert-Test $script:AwakeOn 'PC kept awake' $null
+                      Assert-Test ($script:WakeAt -eq $script:EndTime) 'wake timer set' $null
+                  }
+                  Stop-Timer
+                  Assert-Test (-not $script:AwakeOn -and $script:WakeAt -eq [DateTime]::MinValue) 'awake and wake removed after cancel' $null } },
+        @{ Name = 'download in the background'; Timeout = 25
+           Do = { Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases/latest", $null, 20000) {
+                      param($r, $e) $script:TestWeb = @{ R = $r; E = $e } } }
+           Until = { $null -ne $script:TestWeb }
+           Check = { Assert-Test ((-not $script:TestWeb.E) -and ([string]$script:TestWeb.R -match 'tag_name')) 'GitHub answer read' ([ordered]@{ error = $script:TestWeb.E }) } },
+        @{ Name = 'log parts'
+           Do = { $old = $script:LogMaxBytes
+                  $script:LogMaxBytes = 30KB
+                  for ($i = 0; $i -lt 400; $i++) { Write-Log 'DEBUG' 'TEST' 'Filler line' ([ordered]@{ i = $i; pad = ('x' * 60) }) }
+                  $script:LogMaxBytes = $old
+                  Assert-Test (Test-Path -LiteralPath ($script:LogFile + '.1')) 'log moves to timer.log.1' $null
+                  Update-Stats
+                  Assert-Test ([int]$valTimers.Text -ge 3) 'statistics read all log parts' ([ordered]@{ timers = $valTimers.Text }) } },
+        @{ Name = 'memory'
+           Do = { Invoke-TrimMemory 'self-test' } }
+    )
+    $script:TestIndex = -1
+    $script:TestWaiting = $false
+    $script:TestStepStart = Get-Date
+    $script:TestTimer = New-Object System.Windows.Forms.Timer
+    $script:TestTimer.Interval = 200
+    $script:TestTimer.Add_Tick({ Step-SelfTest })
+    $script:TestTimer.Start()
+    # Never longer than 3 minutes
+    $script:TestDog = New-Object System.Windows.Forms.Timer
+    $script:TestDog.Interval = 180000
+    $script:TestDog.Add_Tick({ $script:TestDog.Stop(); $script:TestFails++; Write-Log 'ERROR' 'TEST' 'Self-test took too long'; Stop-SelfTest })
+    $script:TestDog.Start()
+}
+
+function Step-SelfTest {
+    $script:TestTimer.Stop()
+    try {
+        if ($script:TestWaiting) {
+            $st = $script:TestSteps[$script:TestIndex]
+            $limit = $(if ($st.Timeout) { $st.Timeout } else { 10 })
+            if ($st.Until -and -not [bool](& $st.Until)) {
+                if (((Get-Date) - $script:TestStepStart).TotalSeconds -le $limit) { $script:TestTimer.Start(); return }
+                Assert-Test $false "$($st.Name): did not finish" ([ordered]@{ state = $script:State; mode = $script:RunMode })
+                if ($script:State -ne 'idle') { Stop-Timer }
+            } elseif ($st.Check) { & $st.Check }
+            $script:TestWaiting = $false
+        }
+        $script:TestIndex++
+        if ($script:TestIndex -ge $script:TestSteps.Count) { Stop-SelfTest; return }
+        $st = $script:TestSteps[$script:TestIndex]
+        Write-Log 'INFO' 'TEST' "Step: $($st.Name)"
+        $script:TestStepStart = Get-Date
+        & $st.Do
+        $script:TestWaiting = $true
+    } catch {
+        $script:TestFails++
+        $d = Get-ErrorData $_
+        $d.step = [string]$script:TestSteps[[Math]::Max(0, $script:TestIndex)].Name
+        Write-Log 'ERROR' 'TEST' 'Step failed with an error' $d
+        $script:TestWaiting = $false
+        if ($script:State -ne 'idle') { try { Stop-Timer } catch { } }
+    }
+    $script:TestTimer.Start()
+}
+
+function Stop-SelfTest {
+    $script:TestTimer.Stop()
+    $script:TestDog.Stop()
+    Write-PSErrors
+    $mine = @($script:LogRecent | Where-Object { $_.Contains(" #$($script:SessionId) ") })
+    $problems = @($mine | Where-Object { $_ -match '^\[[^\]]+\] ERROR ' -or $_ -match '^\[[^\]]+\] WARN  #\w+ PS ' })
+    if ($script:TestFails -eq 0 -and $problems.Count -eq 0) {
+        Write-Log 'INFO' 'TEST' 'SELFTEST PASSED' ([ordered]@{ steps = $script:TestSteps.Count })
+    } else {
+        Write-Log 'ERROR' 'TEST' 'SELFTEST FAILED' ([ordered]@{ failed_checks = $script:TestFails; problem_lines = $problems.Count })
+    }
+    foreach ($f in @([System.Windows.Forms.Application]::OpenForms)) { if ($f -ne $form -and $f -ne $mini) { try { $f.Close() } catch { } } }
+    $script:ExitReason = 'self-test finished'
+    $script:Deleted = $true
+    $form.Close()
+}
 
 # ============================================================
 #  Start
@@ -3624,11 +4052,17 @@ Write-Log 'INFO' 'INSTALL' 'Install state' ([ordered]@{
 Update-ModePanels
 Set-Theme
 $lblTime.ForeColor = $script:Pal.Accent
+$script:Boot.settings_ms = $script:BootWatch.ElapsedMilliseconds
 $form.Add_Shown({
+    $script:Boot.shown_ms = $script:BootWatch.ElapsedMilliseconds
     Write-Log 'INFO' 'UI' 'Window shown' ([ordered]@{
         startup_ms = [int]((Get-Date) - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalMilliseconds
         script_ms = [int]((Get-Date) - $script:SessionStart).TotalMilliseconds
         pos = "$($form.Left),$($form.Top)"; size = "$($form.Width)x$($form.Height)"; profiles = $script:Profiles.Count })
+    # Where the start time goes: exe until the script runs, then each part of the script
+    $bd = [ordered]@{ exe_until_script_ms = $env:TIMER_HOST_MS }
+    foreach ($k in $script:Boot.Keys) { $bd[$k] = $script:Boot[$k] }
+    Write-Log 'INFO' 'APP' 'Start times' $bd
     if ($script:AutoInstall) {
         try {
             Write-Log 'INFO' 'INSTALL' 'Automatic install (updated from a copy that was not installed)'
@@ -3645,9 +4079,17 @@ $form.Add_Shown({
             Show-Info (TF 'setupFailed' $_.Exception.Message)
         }
     }
-    Remove-OldFiles; Save-Settings; New-AlarmSound
+    Remove-OldFiles; Save-Settings
+    $aw = [Diagnostics.Stopwatch]::StartNew()
+    New-AlarmSound
+    Write-Log 'DEBUG' 'APP' 'Alarm ready' ([ordered]@{ ms = $aw.ElapsedMilliseconds })
     Write-PSErrors
+    if ($env:TIMER_SELFTEST -eq '1') { Start-SelfTest }
 })
+# 10 seconds after the start: give back memory that was only needed while starting
+$trimTimer = New-Object System.Windows.Forms.Timer
+$trimTimer.Interval = 10000
+$trimTimer.Add_Tick({ $trimTimer.Stop(); Invoke-TrimMemory 'after start' })
 # Check for updates 2 seconds after the window opens
 $updTimer = New-Object System.Windows.Forms.Timer
 $updTimer.Interval = 2000
@@ -3655,6 +4097,8 @@ $updTimer.Add_Tick({
     $updTimer.Stop()
     if ($chkUpdates.Checked) { Test-Update }
 })
-$updTimer.Start()
+# The self-test checks updates itself, without asking anything
+if ($env:TIMER_SELFTEST -ne '1') { $updTimer.Start() }
+$trimTimer.Start()
 $ticker.Start()
 [System.Windows.Forms.Application]::Run($form)
