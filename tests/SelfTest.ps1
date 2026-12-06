@@ -175,7 +175,11 @@ function Start-SelfTest {
                       param($r, $e) $script:TestWeb = @{ R = $r; E = $e } } }
            Until = { $null -ne $script:TestWeb }
            Check = { $rels = $script:TestWeb.R | ConvertFrom-Json; $rels = @($rels)
-                     Assert-Test ($rels.Count -ge 1) 'versions listed' ([ordered]@{ count = $rels.Count; error = $script:TestWeb.E }) } },
+                     Assert-Test ($rels.Count -ge 1) 'versions listed' ([ordered]@{ count = $rels.Count; error = $script:TestWeb.E })
+                     $n = Get-ReleaseNotes $script:TestWeb.R '6.1' '7.0' ''
+                     Assert-Test ($n -match 'Timer 7\.0' -and $n -match 'Timer 6\.2') 'notes of all versions in between' ([ordered]@{ chars = $n.Length })
+                     $w = Get-WhatsNewSince $script:WhatsNew '4.2' $script:Version
+                     Assert-Test ($w -match "IN 4\.3" -and $w -notmatch "IN 4\.2\s" -and $w -notmatch 'CREDITS') 'what is new since 4.2' ([ordered]@{ chars = $w.Length }) } },
         @{ Name = 'clean-up after closing'
            Do = { $d = Join-Path $script:Root 'cleanup-test'
                   [void](New-Item -ItemType Directory -Path $d -Force)

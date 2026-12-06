@@ -8,7 +8,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$to
 if ($errors) { $errors | ForEach-Object { Write-Host "Syntax error, line $($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
 
 $want = 'Format-LogValue', 'Get-StatEntry', 'Split-Commands', 'Format-Seconds', 'Format-Span', 'Format-Duration', 'Test-LogFilter',
-    'Get-NextClockTime', 'ConvertTo-Seconds', 'ConvertFrom-TimerArgs'
+    'Get-NextClockTime', 'ConvertTo-Seconds', 'ConvertFrom-TimerArgs', 'Get-WhatsNewSince', 'Get-ReleaseNotes', 'Get-PreviousVersion'
 $found = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
 foreach ($f in $found) { . ([scriptblock]::Create($f.Extent.Text)) }
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -118,6 +118,21 @@ Test-Equal $r.Clock '23:30' 'args: at'
 Test-Equal $r.Tray $true 'args: tray'
 $r = ConvertFrom-TimerArgs @('/what')
 Test-Equal $r.Errors.Count 1 'args: unknown part'
+
+# ---------- what is new since an old version
+$wn = "WHAT'S NEW IN 7.0`n- Added A`n`nWHAT'S NEW IN 6.2`n- Fixed B`n`nWHAT'S NEW IN 4.3`n- Added C`n`nWHAT'S NEW IN 4.2`n- Added D`n`nCREDITS`nActual Name: Can"
+$t = Get-WhatsNewSince $wn '4.2' '7.0'
+Test-Equal ($t -match 'IN 7\.0' -and $t -match 'IN 6\.2' -and $t -match 'IN 4\.3') $true 'what is new: versions after 4.2'
+Test-Equal ($t -match 'IN 4\.2' -or $t -match 'Added D' -or $t -match 'CREDITS') $false 'what is new: not 4.2 itself, not the credits'
+Test-Equal (Get-WhatsNewSince $wn '7.0' '7.0') '' 'what is new: nothing when up to date'
+$json = '[{"tag_name":"v7.0","body":"- Added A","draft":false,"prerelease":false},{"tag_name":"v6.2","body":"- Fixed B","draft":false,"prerelease":false},{"tag_name":"v4.2","body":"- Added D","draft":false,"prerelease":false}]'
+$n = Get-ReleaseNotes $json '4.2' '7.0' 'fallback'
+Test-Equal ($n -match '^Timer 7\.0' -and $n -match 'Timer 6\.2' -and $n -notmatch 'Added D') $true 'release notes: all versions in between, newest first'
+Test-Equal (Get-ReleaseNotes 'not json' '4.2' '7.0' '## What''s new') "What's new" 'release notes: fallback when the list is broken'
+Test-Equal (Get-PreviousVersion '7.0' @() $null '7.1') '7.0' 'previous version: from the settings'
+Test-Equal (Get-PreviousVersion $null @('[2026-12-07 01:53:01.036] INFO  #8736 UPDATE   UPDATE to 7.1 | from=6.2 to=7.1') $null '7.1') '6.2' 'previous version: from the new log'
+Test-Equal (Get-PreviousVersion $null @('[06.12.2026 21:43:08] UPDATE to 4.2', '[06.12.2026 22:27:16] UPDATE to 7.1') $null '7.1') '4.2' 'previous version: from the old log'
+Test-Equal (Get-PreviousVersion $null @() ([pscustomobject]@{ mode = 'X'; updates = $true; dark = $false }) '7.1') '4.2' 'previous version: from the settings keys'
 
 Write-Host ''
 Write-Host "$($script:Count - $script:Fails) of $($script:Count) tests passed"

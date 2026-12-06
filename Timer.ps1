@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 7.0 by CanOnder - PowerShell version
+#  Timer 7.1 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -345,7 +345,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '7.0'
+$script:Version     = '7.1'
 $script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -769,6 +769,10 @@ en = @{
     chkUpdates = 'Check for updates at start'
     btnUpdate = 'Check for updates now'
     updAvailable = "Timer {0} is available. You have {1}.`n`n{2}`n`nUpdate now?"
+    updHead = "Timer {0} is available. You have {1}.`nWhat is new since your version:"
+    updNow = 'Update now'; updLater = 'Not now'
+    newTitle = "What's new"
+    newHead = "Timer was updated from {0} to {1}.`nEverything that is new since {0}:"
     updLatest = 'You have the latest version ({0}).'
     updFailed = "Could not check for updates.`n`n{0}"
     updDownloading = 'Downloading Timer {0}...'
@@ -951,6 +955,10 @@ tr = @{
     chkUpdates = 'Açılışta güncellemeleri denetle'
     btnUpdate = 'Güncellemeleri şimdi denetle'
     updAvailable = "Timer {0} çıktı. Sende {1} var.`n`n{2}`n`nŞimdi güncellensin mi?"
+    updHead = "Timer {0} çıktı. Sende {1} var.`nSenin sürümünden bu yana gelenler:"
+    updNow = 'Şimdi güncelle'; updLater = 'Sonra'
+    newTitle = 'Yenilikler'
+    newHead = "Timer {0} sürümünden {1} sürümüne güncellendi.`n{0} sürümünden bu yana gelen her şey:"
     updLatest = 'En son sürümü kullanıyorsun ({0}).'
     updFailed = "Güncellemeler denetlenemedi.`n`n{0}"
     updDownloading = 'Timer {0} indiriliyor...'
@@ -1133,6 +1141,10 @@ de = @{
     chkUpdates = 'Beim Start nach Updates suchen'
     btnUpdate = 'Jetzt nach Updates suchen'
     updAvailable = "Timer {0} ist verfügbar. Du hast {1}.`n`n{2}`n`nJetzt aktualisieren?"
+    updHead = "Timer {0} ist verfügbar. Du hast {1}.`nNeu seit deiner Version:"
+    updNow = 'Jetzt aktualisieren'; updLater = 'Später'
+    newTitle = 'Neuigkeiten'
+    newHead = "Timer wurde von {0} auf {1} aktualisiert.`nAlles Neue seit {0}:"
     updLatest = 'Du hast die neueste Version ({0}).'
     updFailed = "Updates konnten nicht geprüft werden.`n`n{0}"
     updDownloading = 'Timer {0} wird heruntergeladen...'
@@ -1315,6 +1327,10 @@ ru = @{
     chkUpdates = 'Проверять обновления при запуске'
     btnUpdate = 'Проверить обновления'
     updAvailable = "Доступен Timer {0}. У вас {1}.`n`n{2}`n`nОбновить сейчас?"
+    updHead = "Доступен Timer {0}. У вас {1}.`nНовое с вашей версии:"
+    updNow = 'Обновить'; updLater = 'Позже'
+    newTitle = 'Что нового'
+    newHead = "Timer обновлён с {0} до {1}.`nВсё новое с версии {0}:"
     updLatest = 'У вас последняя версия ({0}).'
     updFailed = "Не удалось проверить обновления.`n`n{0}"
     updDownloading = 'Загрузка Timer {0}...'
@@ -1497,6 +1513,10 @@ zh = @{
     chkUpdates = '启动时检查更新'
     btnUpdate = '立即检查更新'
     updAvailable = "Timer {0} 已发布。你的版本是 {1}。`n`n{2}`n`n现在更新吗？"
+    updHead = "Timer {0} 已发布。你的版本是 {1}。`n自你的版本以来的新内容："
+    updNow = '立即更新'; updLater = '以后'
+    newTitle = '新内容'
+    newHead = "Timer 已从 {0} 更新到 {1}。`n自 {0} 以来的所有新内容："
     updLatest = '你使用的是最新版本（{0}）。'
     updFailed = "无法检查更新。`n`n{0}"
     updDownloading = '正在下载 Timer {0}...'
@@ -2137,6 +2157,7 @@ function Get-SettingsObject {
         chartDays = [int]$cmbChart.SelectedIndex
         extras = @($script:Extras | ForEach-Object { @{ name = $_.Name; ends = $_.End.ToString('o'); cmd = $_.Cmd; total = $_.Total } })
         skipVersion = $script:SkipVersion
+        lastVersion = $script:Version
         askInstalled = $script:AskInstalled
     }
 }
@@ -3000,7 +3021,7 @@ function Update-Stats {
     $byProfile = @{}
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $entries = Get-LogEntries
+    $entries = @(Get-LogEntries)
     $script:StatEntries = $entries
     foreach ($e in $entries) {
         $sec = $e.Seconds
@@ -3279,17 +3300,101 @@ function Test-Update([switch]$Manual) {
             if ($manual) { Show-Info (T 'stopFirst') }
             return
         }
-        # Show the "What's new" part of the release notes
-        $notes = ([string]$rel.body) -replace "`r", ''
-        $i = $notes.IndexOf('## What')
-        if ($i -ge 0) { $notes = $notes.Substring($i) }
-        $notes = ($notes -replace '(?m)^#+\s*', '') -replace '\*\*', ''
-        if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
-        $yes = Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim())
-        Write-Log 'INFO' 'UPDATE' 'Update offered' ([ordered]@{ newest = $tag; same_version_new_build = $same; accepted = $yes })
-        if (-not $yes) { return }
-        Install-Update $rel $tag
+        # Everything new since this version: the notes of all releases in between
+        $script:UpdateRel = $rel; $script:UpdateTag = $tag; $script:UpdateSame = $same
+        Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases?per_page=100", $null, 8000) {
+            param($list, $err2)
+            $from = $(if ($script:UpdateSame) { '' } else { $script:Version })
+            $notes = $(if ($script:UpdateSame) { ((([string]$script:UpdateRel.body) -replace "`r", '').Trim() -replace "`n", "`r`n") }
+                       else { Get-ReleaseNotes $list $from $script:UpdateTag ([string]$script:UpdateRel.body) })
+            $yes = Show-TextDialog 'Timer' (TF 'updHead' $script:UpdateTag $script:Version) $notes -YesNo
+            Write-Log 'INFO' 'UPDATE' 'Update offered' ([ordered]@{ newest = $script:UpdateTag; same_version_new_build = $script:UpdateSame; list_error = $err2; notes_chars = $notes.Length; accepted = $yes })
+            if (-not $yes) { return }
+            Install-Update $script:UpdateRel $script:UpdateTag
+        }
     }
+}
+
+function Get-ReleaseNotes([string]$Json, [string]$From, [string]$To, [string]$Fallback) {
+    # The notes of every release after $From up to $To, newest first ("Timer 6.2" + its lines).
+    # $Fallback (the newest release's notes) is used when the list cannot be read.
+    $clean = { param($t) ((([string]$t) -replace "`r", '' -replace '(?m)^#+\s*', '' -replace '\*\*', '').Trim()) }
+    $from = $null; $to = $null
+    [void][Version]::TryParse($From, [ref]$from)
+    if (-not $from) { $from = [Version]'0.0' }
+    if ($Json -and [Version]::TryParse($To, [ref]$to)) {
+        try {
+            $rels = $Json | ConvertFrom-Json
+            $list = @()
+            foreach ($r in @($rels)) {
+                if (-not $r -or $r.draft -or $r.prerelease) { continue }
+                $v = $null
+                if (-not [Version]::TryParse(([string]$r.tag_name).TrimStart('v', 'V'), [ref]$v)) { continue }
+                if ($v -gt $from -and $v -le $to) { $list += [pscustomobject]@{ V = $v; Text = ('Timer {0}' -f $v) + "`n" + (& $clean $r.body) } }
+            }
+            if ($list.Count -gt 0) { return ((@($list | Sort-Object V -Descending | ForEach-Object { $_.Text }) -join "`n`n") -replace "`n", "`r`n") }
+        } catch { }
+    }
+    return ((& $clean $Fallback) -replace "`n", "`r`n")
+}
+
+function Show-TextDialog([string]$Title, [string]$Head, [string]$Body, [switch]$YesNo) {
+    # A window with a heading and a long text that can be scrolled. With -YesNo: returns $true for Yes.
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = $Title
+    $f.FormBorderStyle = 'FixedDialog'; $f.MinimizeBox = $false; $f.MaximizeBox = $false
+    $f.StartPosition = 'CenterScreen'
+    $f.TopMost = $true
+    $f.ClientSize = New-Object System.Drawing.Size((S 470), (S 440))
+    $f.Icon = $script:AppIcon
+    $f.Font = $form.Font
+    $h = New-Control System.Windows.Forms.Label 12 10 446 50 $Head
+    $t = New-Control System.Windows.Forms.TextBox 12 64 446 320 $Body
+    $t.Multiline = $true; $t.ReadOnly = $true; $t.ScrollBars = 'Vertical'
+    $t.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+    if ($YesNo) {
+        $ok = New-Control System.Windows.Forms.Button 228 394 120 34 (T 'updNow')
+        $no = New-Control System.Windows.Forms.Button 353 394 105 34 (T 'updLater')
+        $f.CancelButton = $no
+        $no.DialogResult = 'Cancel'
+        $f.Controls.Add($no)
+    } else {
+        $ok = New-Control System.Windows.Forms.Button 353 394 105 34 (T 'ok')
+        $f.CancelButton = $ok
+    }
+    $ok.DialogResult = 'OK'
+    $f.AcceptButton = $ok
+    $f.Controls.AddRange(@($h, $t, $ok))
+    Set-ControlTheme $f
+    $f.Add_Shown({ $this.ActiveControl = $this.AcceptButton })
+    $r = $f.ShowDialog()
+    $f.Dispose()
+    return ($r -eq 'OK')
+}
+
+function Get-PreviousVersion($LastVersion, [string[]]$Lines, $Saved, [string]$Current) {
+    # Which version ran before this one, to show what is new since then:
+    # 1. timer.json of 7.1 and later remembers it
+    # 2. the log of 5.3 and later: "UPDATE to 7.1 | from=6.2"
+    # 3. the old log: the "UPDATE to" line before the last one
+    # 4. settings that only some versions have (rough)
+    if ($LastVersion) { return [string]$LastVersion }
+    $esc = [regex]::Escape($Current)
+    for ($i = $Lines.Count - 1; $i -ge 0; $i--) {
+        if ($Lines[$i] -match ("UPDATE to {0} \| from=([0-9.]+)" -f $esc)) { return $Matches[1] }
+    }
+    $old = @($Lines | ForEach-Object { if ($_ -match '^\[\d\d\.\d\d\.\d{4} [\d:]+\] UPDATE to ([0-9.]+)') { $Matches[1] } })
+    if ($old.Count -ge 2 -and $old[$old.Count - 1] -eq $Current) { return $old[$old.Count - 2] }
+    if ($Saved) {
+        $names = @($Saved.PSObject.Properties | ForEach-Object { $_.Name })
+        if ($names -contains 'volume') { return '6.1' }
+        if ($names -contains 'awake') { return '6.0' }
+        if ($names -contains 'game') { return '5.0' }
+        if ($names -contains 'updates') { return '4.2' }
+        if ($names -contains 'dark') { return '4.0' }
+        return '3.1'
+    }
+    return ''
 }
 
 function Test-NewBuild($Rel) {
@@ -4236,20 +4341,13 @@ $txtAbout = New-Control System.Windows.Forms.TextBox 10 10 455 540 ''
 $txtAbout.Multiline = $true; $txtAbout.ReadOnly = $true; $txtAbout.ScrollBars = 'Vertical'
 $tabAbout.Controls.Add($txtAbout)
 
-function Update-About {
-    $logSize = 0
-    if (Test-Path $script:LogFile) { $logSize = (Get-Item $script:LogFile).Length }
-    $info = @(
-        (T 'aInfo'),
-        ('{0}: {1}' -f (T 'aVersion'), $script:Version),
-        ('{0}: {1} (DD/MM/YYYY)' -f (T 'aVDate'), $script:VersionDate),
-        ('{0}: 09/05/2021 (DD/MM/YYYY)' -f (T 'aPDate')),
-        ('{0}: {1}' -f (T 'aUser'), $env:USERNAME),
-        ('{0}: {1}' -f (T 'aFolder'), $script:Root),
-        ('{0}: {1}' -f (T 'aProfiles'), $script:Profiles.Count),
-        ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
-    ) -join "`r`n"
-    $txtAbout.Text = $info + "`r`n`r`n" + (@"
+# What's new in each version (shown in About and after an update) and the credits
+$script:WhatsNew = @"
+WHAT'S NEW IN 7.1
+- Added a list of everything new since your version when updating
+- Added a "What's new" window after an update from an older version
+- Fixed the statistics log line when there is one result
+
 WHAT'S NEW IN 7.0
 - Added More timers: several countdowns at the same time
 - Added "When the PC is not used" and "When downloads finish" modes
@@ -4388,7 +4486,40 @@ I wrote this code when I was 13, in 2021.
 After that I made Claude do lots of imrpovements and made Claude add lots of features to the program.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
-"@ -replace "`r?`n", "`r`n")
+"@
+
+function Get-WhatsNewSince([string]$Text, [string]$From, [string]$To) {
+    # The "WHAT'S NEW IN x" parts of the About text for the versions after $From up to $To (newest first)
+    $from = $null; $to = $null
+    if (-not [Version]::TryParse($From, [ref]$from)) { $from = [Version]'0.0' }
+    if (-not [Version]::TryParse($To, [ref]$to)) { return '' }
+    $out = New-Object System.Collections.Generic.List[string]
+    $cur = $null; $keep = $false
+    foreach ($line in ($Text -split "`r?`n")) {
+        if ($line -match "^WHAT'S NEW IN (\S+)\s*$") {
+            $v = $null
+            $keep = [Version]::TryParse($Matches[1], [ref]$v) -and $v -gt $from -and $v -le $to
+            if ($keep -and $out.Count -gt 0) { $out.Add('') }
+        } elseif ($line -match '^CREDITS\s*$') { break }
+        if ($keep -and $line.Trim()) { $out.Add($line) }
+    }
+    return ($out -join "`r`n")
+}
+
+function Update-About {
+    $logSize = 0
+    if (Test-Path $script:LogFile) { $logSize = (Get-Item $script:LogFile).Length }
+    $info = @(
+        (T 'aInfo'),
+        ('{0}: {1}' -f (T 'aVersion'), $script:Version),
+        ('{0}: {1} (DD/MM/YYYY)' -f (T 'aVDate'), $script:VersionDate),
+        ('{0}: 09/05/2021 (DD/MM/YYYY)' -f (T 'aPDate')),
+        ('{0}: {1}' -f (T 'aUser'), $env:USERNAME),
+        ('{0}: {1}' -f (T 'aFolder'), $script:Root),
+        ('{0}: {1}' -f (T 'aProfiles'), $script:Profiles.Count),
+        ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
+    ) -join "`r`n"
+    $txtAbout.Text = $info + "`r`n`r`n" + ($script:WhatsNew -replace "`r?`n", "`r`n")
 }
 
 # ---------- Mini window ----------
@@ -4936,6 +5067,16 @@ $form.Add_Shown({
         } catch {
             Write-Log 'ERROR' 'INSTALL' 'Automatic install failed' (Get-ErrorData $_)
             Show-Info (TF 'setupFailed' $_.Exception.Message)
+        }
+    }
+    # Updated from an older version: show everything that is new since then (once)
+    if ($saved -and $env:TIMER_SELFTEST -ne '1') {
+        $prev = Get-PreviousVersion $saved.lastVersion @($script:LogRecent) $saved $script:Version
+        $pv = $null; $cv = [Version]$script:Version
+        if ($prev -and [Version]::TryParse($prev, [ref]$pv) -and $pv -lt $cv) {
+            $txt = Get-WhatsNewSince $script:WhatsNew $prev $script:Version
+            Write-Log 'INFO' 'APP' 'What is new since the old version shown' ([ordered]@{ from = $prev; to = $script:Version; known_from = $(if ($saved.lastVersion) { 'settings' } else { 'log or settings keys' }) })
+            if ($txt) { [void](Show-TextDialog (T 'newTitle') (TF 'newHead' $prev $script:Version) $txt) }
         }
     }
     # This copy is not the installed one: offer the installed Timer (asked once)
