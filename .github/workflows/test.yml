@@ -37,6 +37,10 @@ jobs:
         shell: powershell
         run: .\tests\Run-Tests.ps1
 
+      - name: Update script test
+        shell: powershell
+        run: .\tests\Run-UpdateTest.ps1
+
       - name: Build Timer.exe
         shell: powershell
         run: |

@@ -3309,6 +3309,45 @@ function Test-NewBuild($Rel) {
     return $false
 }
 
+function Get-UpdateScriptLines([string]$Target, [string]$New, [string]$Tag, [int]$WaitPid) {
+    # The script that swaps Timer.exe after this Timer has closed.
+    # The old Timer.exe stays as Timer.exe.old ("Go back to the previous version").
+    # Versions from 7.0 on delete timer.update-pending when their window opens;
+    # if that does not happen within a minute, the script puts the old version back.
+    $dir = Split-Path -Parent $Target
+    $pending = Join-Path $dir 'timer.update-pending'
+    $failed = Join-Path $dir 'timer.update-failed'
+    $lines = @(
+        '@echo off',
+        'set n=0',
+        ':wait',
+        'timeout /t 1 /nobreak >nul',
+        'set /a n+=1',
+        ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $WaitPid),
+        ('copy /y "{0}" "{0}.old" >nul 2>&1' -f $Target),
+        ('move /y "{0}" "{1}" >nul 2>&1 || (if %n% lss 150 goto wait)' -f $New, $Target))
+    $newVer = $null
+    if ([Version]::TryParse($Tag, [ref]$newVer) -and $newVer -ge [Version]'7.0') {
+        $lines += @(
+            # (echo x)> file: without the brackets "7.1>" would be read as "7." plus "1>"
+            ('(echo {0})> "{1}"' -f $Tag, $pending),
+            ('start "" "{0}"' -f $Target),
+            'set w=0',
+            ':check',
+            'timeout /t 1 /nobreak >nul',
+            'set /a w+=1',
+            ('if not exist "{0}" goto ok' -f $pending),
+            'if %w% lss 60 goto check',
+            ('del "{0}" >nul 2>&1' -f $pending),
+            ('copy /y "{0}.old" "{0}" >nul 2>&1 && ((echo {1})> "{2}") && start "" "{0}"' -f $Target, $Tag, $failed),
+            ':ok')
+    } else {
+        $lines += ('start "" "{0}"' -f $Target)
+    }
+    $lines += 'del "%~f0"'
+    return $lines
+}
+
 function Install-Update($Rel, [string]$Tag) {
     $isExe = [bool]$env:TIMER_EXE
     $want = $(if ($isExe) { 'Timer.exe' } else { 'Timer.ps1' })
@@ -3341,39 +3380,8 @@ function Install-Update($Rel, [string]$Tag) {
             if ($actual -ne $u.Expected) { throw (T 'updBadHash') }
             if ($u.IsExe) {
                 # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
-                # The old Timer.exe stays as Timer.exe.old ("Go back to the previous version").
-                # Versions from 7.0 on delete timer.update-pending when their window opens;
-                # if that does not happen within a minute, the script puts the old version back.
                 $cmdFile = Join-Path $env:TEMP 'timer_update.cmd'
-                $pending = Join-Path (Split-Path -Parent $u.Target) 'timer.update-pending'
-                $failed = Join-Path (Split-Path -Parent $u.Target) 'timer.update-failed'
-                $lines = @(
-                    '@echo off',
-                    'set n=0',
-                    ':wait',
-                    'timeout /t 1 /nobreak >nul',
-                    'set /a n+=1',
-                    ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $PID),
-                    ('copy /y "{0}" "{0}.old" >nul 2>&1' -f $u.Target),
-                    ('move /y "{0}" "{1}" >nul 2>&1 || (if %n% lss 150 goto wait)' -f $u.New, $u.Target))
-                $newVer = $null
-                if ([Version]::TryParse($u.Tag, [ref]$newVer) -and $newVer -ge [Version]'7.0') {
-                    $lines += @(
-                        ('echo {0}> "{1}"' -f $u.Tag, $pending),
-                        ('start "" "{0}"' -f $u.Target),
-                        'set w=0',
-                        ':check',
-                        'timeout /t 1 /nobreak >nul',
-                        'set /a w+=1',
-                        ('if not exist "{0}" goto ok' -f $pending),
-                        'if %w% lss 60 goto check',
-                        ('del "{0}" >nul 2>&1' -f $pending),
-                        ('copy /y "{0}.old" "{0}" >nul 2>&1 && (echo {1}> "{2}") && start "" "{0}"' -f $u.Target, $u.Tag, $failed),
-                        ':ok')
-                } else {
-                    $lines += ('start "" "{0}"' -f $u.Target)
-                }
-                $lines += 'del "%~f0"'
+                $lines = Get-UpdateScriptLines $u.Target $u.New $u.Tag $PID
                 [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
                 Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
                 Write-Log 'INFO' 'UPDATE' 'Swap script started; Timer.exe is replaced after Timer closes' ([ordered]@{ script = $cmdFile; target = $u.Target })
