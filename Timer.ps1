@@ -78,9 +78,51 @@ namespace TimerApp {
         }
         [DllImport("shell32.dll")]
         static extern int SHQueryUserNotificationState(out int state);
-        // True while a full-screen game, video or presentation is running
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO { public int Size; public RECT Monitor; public RECT Work; public int Flags; }
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll")]
+        static extern bool IsZoomed(IntPtr hwnd);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int size);
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
+        [DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+        // True while a full-screen game, video or presentation is in front.
+        // Only the window in front counts: not Timer itself, not the desktop and not a normal
+        // maximized window. (State 2 "busy" alone also came on with no game open.)
         public static bool IsFullscreen() {
-            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 2 || s == 3 || s == 4; } catch { }
+            try {
+                int s;
+                if (SHQueryUserNotificationState(out s) == 0 && (s == 3 || s == 4)) return true;
+                IntPtr h = GetForegroundWindow();
+                if (h == IntPtr.Zero || h == GetShellWindow()) return false;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+                System.Text.StringBuilder cls = new System.Text.StringBuilder(64);
+                GetClassName(h, cls, 64);
+                string c = cls.ToString();
+                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
+                if (IsZoomed(h) && (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) return false;
+                RECT r;
+                if (!GetWindowRect(h, out r)) return false;
+                MONITORINFO mi = new MONITORINFO();
+                mi.Size = Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
+                return r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top &&
+                       r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
+            } catch { }
             return false;
         }
         [DllImport("user32.dll")]
@@ -143,7 +185,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '5.2'
+$script:Version     = '5.3'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -2517,6 +2559,9 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 5.3
+- Fixed game mode turning on when no game is open, which hid the message box and opened the mini timer
+
 WHAT'S NEW IN 5.2
 - Fixed "When a program closes" waiting for Timer itself
 - Fixed empty lines in the log when there is no command
