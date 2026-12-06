@@ -1,5 +1,5 @@
 // ============================================================
-//  Timer.exe - Timer 4.4 by CanOnder
+//  Timer.exe - Timer 5.0 by CanOnder
 //  Timer.ps1 is built into this file. The exe checks that the
 //  computer can run it, then runs it inside this process, so
 //  the taskbar shows Timer and not PowerShell.
@@ -19,12 +19,12 @@ using System.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Timer")]
-[assembly: AssemblyDescription("Timer 4.4 by CanOnder")]
+[assembly: AssemblyDescription("Timer 5.0 by CanOnder")]
 [assembly: AssemblyProduct("Timer")]
 [assembly: AssemblyCompany("Can Onder")]
 [assembly: AssemblyCopyright("Can Onder 2021-2026")]
-[assembly: AssemblyVersion("4.4.0.0")]
-[assembly: AssemblyFileVersion("4.4.0.0")]
+[assembly: AssemblyVersion("5.0.0.0")]
+[assembly: AssemblyFileVersion("5.0.0.0")]
 
 static class Program
 {
@@ -59,7 +59,7 @@ static class Program
     }
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         // Sharp text on high-DPI screens; the script scales its own sizes
         try { SetProcessDPIAware(); } catch { }
@@ -86,6 +86,11 @@ static class Program
             // Settings, profiles and log are kept next to Timer.exe
             Environment.SetEnvironmentVariable("TIMER_ROOT", Path.GetDirectoryName(exe));
             Environment.SetEnvironmentVariable("TIMER_EXE", exe);
+            // "Timer.exe /uninstall" comes from Windows apps; TimerSetup.exe installs Timer
+            string mode = "";
+            foreach (string a in args) if (a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase)) mode = "uninstall";
+            if (mode == "" && Path.GetFileName(exe).StartsWith("TimerSetup", StringComparison.OrdinalIgnoreCase)) mode = "setup";
+            Environment.SetEnvironmentVariable("TIMER_MODE", mode);
             RunPowerShell(script);
             return 0;
         }

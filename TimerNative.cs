@@ -1,4 +1,4 @@
-// Windows helpers (taskbar progress, dark title bar, DPI, taskbar icon).
+// Windows helpers (taskbar progress, dark title bar, DPI, full-screen check, click-through).
 // Built into Timer.exe; Timer.ps1 has the same code for Timer.bat. Keep both the same.
 using System;
 using System.Runtime.InteropServices;
@@ -37,6 +37,23 @@ namespace TimerApp {
         public static void DarkTitle(IntPtr hwnd, bool dark) {
             int v = dark ? 1 : 0;
             try { if (DwmSetWindowAttribute(hwnd, 20, ref v, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref v, 4); } catch { }
+        }
+        [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);
+        // True while a full-screen game, video or presentation is running
+        public static bool IsFullscreen() {
+            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 2 || s == 3 || s == 4; } catch { }
+            return false;
+        }
+        [DllImport("user32.dll")]
+        static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")]
+        static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+        // Mouse clicks go through the window to whatever is behind it
+        public static void ClickThrough(IntPtr hwnd, bool on) {
+            int ex = GetWindowLong(hwnd, -20);
+            if (on) ex |= 0x20; else ex &= ~0x20;
+            SetWindowLong(hwnd, -20, ex);
         }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);

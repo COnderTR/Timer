@@ -3,12 +3,14 @@
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
 Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
 
-**Current version: 4.4**
+**Current version: 5.0**
 
 ## Download
 
-Get `Timer.exe` from the [latest release](../../releases/latest) and double-click it.
-It is a single file and needs nothing else.
+From the [latest release](../../releases/latest):
+
+- **TimerSetup.exe**: installs Timer for your user (Start menu, optional desktop shortcut). Uninstall it from Windows **Settings > Apps**.
+- **Timer.exe**: the same program without installing. It is a single file and needs nothing else.
 
 Windows may show a SmartScreen warning because the exe is not signed:
 click **More info** and then **Run anyway**.
@@ -20,8 +22,9 @@ click **More info** and then **Run anyway**.
 - Runs a command when the time is out: open a link, run a file, stop a program,
   sleep, shut down, restart, lock the PC or show a message (CMD Helper)
 - Profiles, log and statistics
-- Mini mode (small window on top), tray icon, progress bar on the taskbar icon
-- Dark theme, alarm melody
+- Mini mode (small window on top, with size, opacity and click-through), tray icon, progress bar on the taskbar icon
+- Dark theme, accent colors, alarm melody
+- Several commands in a row (`;;`), game mode (no message boxes in full-screen apps)
 - Automatic updates: Timer checks the GitHub releases at start and can update itself
 - Languages: English, Türkçe, Deutsch (beta), Русский (beta), 简体中文 (beta)
 

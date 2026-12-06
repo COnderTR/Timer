@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 4.4 by CanOnder - PowerShell version
+#  Timer 5.0 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -77,6 +77,23 @@ namespace TimerApp {
             try { if (DwmSetWindowAttribute(hwnd, 20, ref v, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref v, 4); } catch { }
         }
         [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);
+        // True while a full-screen game, video or presentation is running
+        public static bool IsFullscreen() {
+            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 2 || s == 3 || s == 4; } catch { }
+            return false;
+        }
+        [DllImport("user32.dll")]
+        static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")]
+        static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+        // Mouse clicks go through the window to whatever is behind it
+        public static void ClickThrough(IntPtr hwnd, bool on) {
+            int ex = GetWindowLong(hwnd, -20);
+            if (on) ex |= 0x20; else ex &= ~0x20;
+            SetWindowLong(hwnd, -20, ex);
+        }
+        [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }
 }
@@ -117,7 +134,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '4.4'
+$script:Version     = '5.0'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -222,6 +239,35 @@ en = @{
     updDownloading = 'Downloading Timer {0}...'
     updNoFile = 'The update file was not found in the release.'
     updBadHash = 'The downloaded file does not match the release (SHA-256). It was not installed.'
+    hAppend = 'Add after the current command (;;)'
+    chkGame = 'Game mode: no message boxes in full-screen apps'
+    accent = 'Accent color:'
+    acTeal = 'Teal'
+    acBlue = 'Blue'
+    acGreen = 'Green'
+    acOrange = 'Orange'
+    acPink = 'Pink'
+    acPurple = 'Purple'
+    grpMini = 'Mini mode'
+    miniSize = 'Size:'
+    sizeS = 'Small'
+    sizeM = 'Medium'
+    sizeL = 'Large'
+    miniOpacity = 'Opacity:'
+    miniClick = 'Click-through (open Timer from the tray icon)'
+    install = 'Install Timer'
+    installHelp = 'Adds Timer to the Start menu and to Windows apps, where it can be uninstalled.'
+    installed = 'Installed'
+    installedHelp = 'Timer is installed in {0}'
+    installExeOnly = 'Only Timer.exe can be installed.'
+    setupTitle = 'Timer setup'
+    setupText = "Install Timer {0} for this user?`n`nFolder: {1}"
+    setupDesktop = 'Create a desktop shortcut'
+    setupInstall = 'Install'
+    setupDone = 'Timer is installed. You can find it in the Start menu.'
+    setupFailed = "Setup failed.`n`n{0}"
+    uninstallQ = "Uninstall Timer?`n`nThe program, your settings, your profiles and the log will be deleted."
+    uninstalled = 'Timer was uninstalled.'
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -304,6 +350,35 @@ tr = @{
     updDownloading = 'Timer {0} indiriliyor...'
     updNoFile = 'Güncelleme dosyası sürümde bulunamadı.'
     updBadHash = 'İndirilen dosya sürümle eşleşmiyor (SHA-256). Kurulmadı.'
+    hAppend = 'Mevcut komutun sonuna ekle (;;)'
+    chkGame = 'Oyun modu: tam ekranda mesaj kutusu gösterme'
+    accent = 'Vurgu rengi:'
+    acTeal = 'Turkuaz'
+    acBlue = 'Mavi'
+    acGreen = 'Yeşil'
+    acOrange = 'Turuncu'
+    acPink = 'Pembe'
+    acPurple = 'Mor'
+    grpMini = 'Mini mod'
+    miniSize = 'Boyut:'
+    sizeS = 'Küçük'
+    sizeM = 'Orta'
+    sizeL = 'Büyük'
+    miniOpacity = 'Saydamlık:'
+    miniClick = 'Tıklamalar arkaya geçsin (Timer''ı tepsi simgesinden aç)'
+    install = 'Timer''ı kur'
+    installHelp = 'Timer''ı Başlat menüsüne ve Windows uygulamalarına ekler, oradan kaldırılabilir.'
+    installed = 'Kurulu'
+    installedHelp = 'Timer şuraya kurulu: {0}'
+    installExeOnly = 'Sadece Timer.exe kurulabilir.'
+    setupTitle = 'Timer kurulumu'
+    setupText = "Timer {0} bu kullanıcı için kurulsun mu?`n`nKlasör: {1}"
+    setupDesktop = 'Masaüstü kısayolu oluştur'
+    setupInstall = 'Kur'
+    setupDone = 'Timer kuruldu. Başlat menüsünde bulabilirsin.'
+    setupFailed = "Kurulum başarısız oldu.`n`n{0}"
+    uninstallQ = "Timer kaldırılsın mı?`n`nProgram, ayarların, profillerin ve kayıt silinecek."
+    uninstalled = 'Timer kaldırıldı.'
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -386,6 +461,35 @@ de = @{
     updDownloading = 'Timer {0} wird heruntergeladen...'
     updNoFile = 'Die Update-Datei wurde im Release nicht gefunden.'
     updBadHash = 'Die heruntergeladene Datei passt nicht zum Release (SHA-256). Sie wurde nicht installiert.'
+    hAppend = 'An den aktuellen Befehl anhängen (;;)'
+    chkGame = 'Spielmodus: keine Meldungen in Vollbild-Apps'
+    accent = 'Akzentfarbe:'
+    acTeal = 'Petrol'
+    acBlue = 'Blau'
+    acGreen = 'Grün'
+    acOrange = 'Orange'
+    acPink = 'Pink'
+    acPurple = 'Lila'
+    grpMini = 'Mini-Modus'
+    miniSize = 'Größe:'
+    sizeS = 'Klein'
+    sizeM = 'Mittel'
+    sizeL = 'Groß'
+    miniOpacity = 'Deckkraft:'
+    miniClick = 'Klicks gehen durch (Timer über das Infobereich-Symbol öffnen)'
+    install = 'Timer installieren'
+    installHelp = 'Fügt Timer zum Startmenü und zu den Windows-Apps hinzu, wo er deinstalliert werden kann.'
+    installed = 'Installiert'
+    installedHelp = 'Timer ist installiert in {0}'
+    installExeOnly = 'Nur Timer.exe kann installiert werden.'
+    setupTitle = 'Timer-Setup'
+    setupText = "Timer {0} für diesen Benutzer installieren?`n`nOrdner: {1}"
+    setupDesktop = 'Desktop-Verknüpfung erstellen'
+    setupInstall = 'Installieren'
+    setupDone = 'Timer ist installiert. Du findest ihn im Startmenü.'
+    setupFailed = "Setup fehlgeschlagen.`n`n{0}"
+    uninstallQ = "Timer deinstallieren?`n`nProgramm, Einstellungen, Profile und Protokoll werden gelöscht."
+    uninstalled = 'Timer wurde deinstalliert.'
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -468,6 +572,35 @@ ru = @{
     updDownloading = 'Загрузка Timer {0}...'
     updNoFile = 'Файл обновления не найден в релизе.'
     updBadHash = 'Загруженный файл не совпадает с релизом (SHA-256). Он не установлен.'
+    hAppend = 'Добавить после текущей команды (;;)'
+    chkGame = 'Игровой режим: без окон сообщений в полноэкранных приложениях'
+    accent = 'Цвет акцента:'
+    acTeal = 'Бирюзовый'
+    acBlue = 'Синий'
+    acGreen = 'Зелёный'
+    acOrange = 'Оранжевый'
+    acPink = 'Розовый'
+    acPurple = 'Фиолетовый'
+    grpMini = 'Мини-режим'
+    miniSize = 'Размер:'
+    sizeS = 'Маленький'
+    sizeM = 'Средний'
+    sizeL = 'Большой'
+    miniOpacity = 'Прозрачность:'
+    miniClick = 'Клики проходят насквозь (открывайте Timer через значок в трее)'
+    install = 'Установить Timer'
+    installHelp = 'Добавляет Timer в меню «Пуск» и в приложения Windows, где его можно удалить.'
+    installed = 'Установлен'
+    installedHelp = 'Timer установлен в {0}'
+    installExeOnly = 'Установить можно только Timer.exe.'
+    setupTitle = 'Установка Timer'
+    setupText = "Установить Timer {0} для этого пользователя?`n`nПапка: {1}"
+    setupDesktop = 'Создать ярлык на рабочем столе'
+    setupInstall = 'Установить'
+    setupDone = 'Timer установлен. Он есть в меню «Пуск».'
+    setupFailed = "Ошибка установки.`n`n{0}"
+    uninstallQ = "Удалить Timer?`n`nПрограмма, настройки, профили и журнал будут удалены."
+    uninstalled = 'Timer удалён.'
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -550,6 +683,35 @@ zh = @{
     updDownloading = '正在下载 Timer {0}...'
     updNoFile = '在发布中找不到更新文件。'
     updBadHash = '下载的文件与发布版本不符（SHA-256），未安装。'
+    hAppend = '添加到当前命令之后（;;）'
+    chkGame = '游戏模式：全屏应用中不显示消息框'
+    accent = '强调色：'
+    acTeal = '青色'
+    acBlue = '蓝色'
+    acGreen = '绿色'
+    acOrange = '橙色'
+    acPink = '粉色'
+    acPurple = '紫色'
+    grpMini = '迷你模式'
+    miniSize = '大小：'
+    sizeS = '小'
+    sizeM = '中'
+    sizeL = '大'
+    miniOpacity = '不透明度：'
+    miniClick = '点击穿透（通过托盘图标打开 Timer）'
+    install = '安装 Timer'
+    installHelp = '将 Timer 添加到开始菜单和 Windows 应用中，可在那里卸载。'
+    installed = '已安装'
+    installedHelp = 'Timer 安装在 {0}'
+    installExeOnly = '只有 Timer.exe 可以安装。'
+    setupTitle = 'Timer 安装'
+    setupText = "为此用户安装 Timer {0}？`n`n文件夹：{1}"
+    setupDesktop = '创建桌面快捷方式'
+    setupInstall = '安装'
+    setupDone = 'Timer 已安装。可在开始菜单中找到它。'
+    setupFailed = "安装失败。`n`n{0}"
+    uninstallQ = "卸载 Timer？`n`n程序、设置、配置文件和日志都将被删除。"
+    uninstalled = 'Timer 已卸载。'
 }
 }
 
@@ -678,8 +840,20 @@ function Show-Info([string]$Text) {
     [void][System.Windows.Forms.MessageBox]::Show($Text, 'Timer')
 }
 
+function Test-GameMode {
+    # Game mode is on and a full-screen game or video is running
+    if (-not $chkGame.Checked -or -not $script:HasNative) { return $false }
+    try { return [TimerApp.Native]::IsFullscreen() } catch { return $false }
+}
+
 function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     # A small window on top of everything. It does not stop the timer.
+    # In game mode during a full-screen app: no message box, the mini timer shows instead.
+    if (Test-GameMode) {
+        $lblStatus.Text = $Text
+        if (-not $mini.Visible) { Show-Mini }
+        return
+    }
     $p = New-Object System.Windows.Forms.Form
     $p.Text = $Title
     $p.TopMost = $true
@@ -705,14 +879,23 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     $p.Activate()
 }
 
+function Split-Commands([string]$Command) {
+    # Several commands are written one after another with ;; between them
+    return @($Command -split ';;' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+}
+
 function Invoke-TimerCommand([string]$Command) {
     if ([string]::IsNullOrWhiteSpace($Command)) { return }
-    if ($Command -match '^MSG:\s*(.*)$') {
-        Show-Popup $Matches[1] 'Timer'
-        return
+    $external = @()
+    foreach ($part in (Split-Commands $Command)) {
+        if ($part -match '^MSG:\s*(.*)$') { Show-Popup $Matches[1] 'Timer' }
+        elseif ($part -ne 'LOOP') { $external += $part }
     }
-    # /s /c "..." keeps the quotes inside the command as they are
-    Start-Process cmd.exe -ArgumentList "/s /c `"$Command`"" `
+    if ($external.Count -eq 0) { return }
+    # The other commands run in order, in one hidden window.
+    # /s /c "..." keeps the quotes inside the commands as they are
+    $joined = $external -join ' & '
+    Start-Process cmd.exe -ArgumentList "/s /c `"$joined`"" `
         -WorkingDirectory $script:Root -WindowStyle Minimized
 }
 
@@ -738,6 +921,16 @@ function New-Number($X, $Y, $Min, $Max, $Value) {
 # ============================================================
 #  Theme
 # ============================================================
+# Accent colors: light theme / dark theme
+$script:Accents = @(
+    @{ Key = 'acTeal';   L = @(0, 128, 128);  D = @(77, 208, 225) },
+    @{ Key = 'acBlue';   L = @(25, 103, 210); D = @(110, 175, 255) },
+    @{ Key = 'acGreen';  L = @(34, 139, 34);  D = @(110, 220, 120) },
+    @{ Key = 'acOrange'; L = @(215, 100, 0);  D = @(255, 170, 70) },
+    @{ Key = 'acPink';   L = @(200, 30, 120); D = @(255, 120, 190) },
+    @{ Key = 'acPurple'; L = @(110, 60, 180); D = @(185, 145, 255) })
+$script:AccentIndex = 0
+
 function Set-Palette {
     if ($script:Dark) {
         $script:Pal = @{
@@ -764,6 +957,11 @@ function Set-Palette {
             Warn   = [System.Drawing.Color]::Red
         }
     }
+    $ac = $script:Accents[[Math]::Max(0, [Math]::Min($script:AccentIndex, $script:Accents.Count - 1))]
+    $c = $(if ($script:Dark) { $ac.D } else { $ac.L })
+    $script:Pal.Accent = [System.Drawing.Color]::FromArgb($c[0], $c[1], $c[2])
+    # The mini window is always dark, so it uses the bright version
+    $script:AccentMini = [System.Drawing.Color]::FromArgb($ac.D[0], $ac.D[1], $ac.D[2])
 }
 
 function Set-TitleTheme($f) {
@@ -802,7 +1000,9 @@ function Set-Theme {
     foreach ($l in @($lblKeys, $lblStatsNote, $lblLapHint) + $script:ToolHelp) { $l.ForeColor = $script:Pal.Muted }
     $btnDelete.ForeColor = $script:Pal.Danger
     if ($script:State -eq 'idle') { $lblTime.ForeColor = $script:Pal.Accent }
+    $btnStart.ForeColor = $script:Pal.Accent
     $pnlChart.Invalidate()
+    if ($mini.Visible) { Set-MiniStyle }
 }
 
 # ============================================================
@@ -849,6 +1049,17 @@ function Set-Language([string]$Code) {
     $btnRestore.Text = T 'restore'; $script:ToolHelp[1].Text = T 'restoreHelp'
     $btnFolder.Text = T 'folder';   $script:ToolHelp[2].Text = T 'folderHelp'
     $btnDelete.Text = T 'del';      $script:ToolHelp[3].Text = T 'delHelp'
+    Update-InstallRow
+    $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'
+    $ai = $cmbAccent.SelectedIndex
+    $cmbAccent.Items.Clear()
+    foreach ($a in $script:Accents) { [void]$cmbAccent.Items.Add((T $a.Key)) }
+    $cmbAccent.SelectedIndex = [Math]::Max(0, $(if ($ai -ge 0) { $ai } else { $script:AccentIndex }))
+    $grpMini.Text = T 'grpMini'; $lblMiniSize.Text = T 'miniSize'; $lblOpacity.Text = T 'miniOpacity'; $chkClickThrough.Text = T 'miniClick'
+    $si = $cmbMiniSize.SelectedIndex
+    $cmbMiniSize.Items.Clear()
+    [void]$cmbMiniSize.Items.AddRange(@((T 'sizeS'), (T 'sizeM'), (T 'sizeL')))
+    $cmbMiniSize.SelectedIndex = $(if ($si -ge 0) { $si } else { 1 })
     $grpSettings.Text = T 'grpSettings'; $lblLanguage.Text = T 'language'; $chkDark.Text = T 'dark'
     $chkUpdates.Text = T 'chkUpdates'; $btnUpdate.Text = T 'btnUpdate'
 
@@ -1034,6 +1245,11 @@ function Get-SettingsObject {
         window = $win
         statsPeriod = [int]$cmbPeriod.SelectedIndex
         updates = $chkUpdates.Checked
+        accent = $script:AccentIndex
+        game = $chkGame.Checked
+        miniSize = [int]$cmbMiniSize.SelectedIndex
+        miniOpacity = [int]$trkOpacity.Value
+        clickThrough = $chkClickThrough.Checked
     }
 }
 
@@ -1070,6 +1286,13 @@ function Use-Settings($o) {
         $chkTray.Checked = [bool]$o.tray; $chkPopup.Checked = [bool]$o.popup
         if ($o.mini) { $script:MiniPos = New-Object System.Drawing.Point([int]$o.mini.x, [int]$o.mini.y) }
         if ($null -ne $o.updates) { $chkUpdates.Checked = [bool]$o.updates }
+        $script:Loading = $true
+        if ($null -ne $o.game) { $chkGame.Checked = [bool]$o.game }
+        if ($null -ne $o.miniSize -and [int]$o.miniSize -ge 0 -and [int]$o.miniSize -le 2) { $cmbMiniSize.SelectedIndex = [int]$o.miniSize }
+        if ($null -ne $o.miniOpacity) { $trkOpacity.Value = [Math]::Max(40, [Math]::Min(100, [int]$o.miniOpacity)) }
+        if ($null -ne $o.clickThrough) { $chkClickThrough.Checked = [bool]$o.clickThrough }
+        $script:Loading = $false
+        $lblOpacityVal.Text = "$($trkOpacity.Value)%"
         if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 2) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
         }
@@ -1152,6 +1375,9 @@ function Show-CmdHelper {
         if ($dlg.ShowDialog() -eq 'OK') { $txtFile.Text = $dlg.FileName }
     }.GetNewClosure())
 
+    $chkAppend = New-Control System.Windows.Forms.CheckBox 10 300 470 24 (T 'hAppend')
+    $chkAppend.Enabled = ($cmbCommand.Text.Trim() -ne '' -and $cmbCommand.Text.Trim() -ne 'LOOP')
+    $f.Controls.Add($chkAppend)
     $btnOk = New-Control System.Windows.Forms.Button 260 335 120 32 (T 'useCmd')
     $btnNo = New-Control System.Windows.Forms.Button 385 335 95 32 (T 'cancel')
     $btnOk.DialogResult = 'OK'; $btnNo.DialogResult = 'Cancel'
@@ -1201,6 +1427,7 @@ function Show-CmdHelper {
             'lock' { $cmd = 'rundll32.exe user32.dll,LockWorkStation' }
         }
         if ($err) { Show-Info $err; continue }
+        if ($chkAppend.Checked -and $chkAppend.Enabled -and $cmd -ne 'LOOP') { $cmd = $cmbCommand.Text.Trim() + ' ;; ' + $cmd }
         $cmbCommand.Text = $cmd
         $f.Dispose()
         return
@@ -1412,8 +1639,9 @@ function Complete-Command {
     # Common end for Countdown, At a time and When a program closes.
     # The message says what happened, for example "It is 23:30. Timer stopped."
     $cmd = $cmbCommand.Text.Trim()
-    $isMsg = $cmd -match '^MSG:'
-    $runs = ($cmd -ne '') -and -not $isMsg
+    $parts = Split-Commands $cmd
+    $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
+    $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
     $loop = ($cmd -eq 'LOOP') -and $script:RunMode -ne 'PROCESS'
     switch ($script:RunMode) {
         'CLOCK'   { $text = $(if ($runs) { TF 'endClockCmd' $script:ClockText } else { TF 'endClockNo' $script:ClockText }) }
@@ -1530,7 +1758,24 @@ function Show-MainWindow {
 # ============================================================
 #  Mini mode
 # ============================================================
+function Set-MiniStyle {
+    # Size, opacity, color and click-through from Settings > Mini mode
+    $sizes = @(@(130, 44, 16), @(190, 62, 24), @(260, 84, 34))
+    $z = $sizes[[Math]::Max(0, [Math]::Min(2, $cmbMiniSize.SelectedIndex))]
+    $mini.Size = New-Object System.Drawing.Size((S $z[0]), (S $z[1]))
+    $miniTime.Font = New-Object System.Drawing.Font('Consolas', $z[2], [System.Drawing.FontStyle]::Bold)
+    $miniTime.ForeColor = $script:AccentMini
+    $op = [double]$trkOpacity.Value / 100
+    # Click-through needs a see-through (layered) window
+    if ($chkClickThrough.Checked -and $op -ge 1) { $op = 0.99 }
+    $mini.Opacity = $op
+    if ($script:HasNative -and $mini.IsHandleCreated) {
+        try { [TimerApp.Native]::ClickThrough($mini.Handle, $chkClickThrough.Checked) } catch { }
+    }
+}
+
 function Show-Mini {
+    Set-MiniStyle
     $miniTime.Text = $lblTime.Text
     if (-not $script:MiniPos) {
         $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -1549,6 +1794,7 @@ function Show-Mini {
     $form.Hide()
     $mini.Show()
     $mini.TopMost = $true
+    Set-MiniStyle
 }
 
 # ============================================================
@@ -1665,6 +1911,7 @@ function Remove-Timer {
     }
     Remove-Item -LiteralPath (Join-Path $script:Root 'profiles') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') -Force -ErrorAction SilentlyContinue
+    if (Test-Installed) { Remove-InstallInfo }
     # Timer.exe is in use while it runs, so delete it right after it closes
     if ($env:TIMER_EXE -and (Test-Path -LiteralPath $env:TIMER_EXE)) {
         Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & del `"$($env:TIMER_EXE)`"" -WindowStyle Hidden
@@ -1826,6 +2073,139 @@ function Install-Update($Rel, [string]$Tag) {
         Save-Settings
         $script:Deleted = $true   # close without questions
         $form.Close()
+    }
+}
+
+# ============================================================
+#  Setup (TimerSetup.exe), install from Settings, uninstall from Windows apps
+# ============================================================
+$script:InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\Timer'
+$script:UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CanOnderTimer'
+
+function Test-Installed {
+    if (-not $env:TIMER_EXE) { return $false }
+    $here = (Split-Path -Parent $env:TIMER_EXE).TrimEnd('\')
+    return ($here -ieq $script:InstallDir.TrimEnd('\'))
+}
+
+function New-Shortcut([string]$Path, [string]$Target) {
+    $sh = New-Object -ComObject WScript.Shell
+    $lnk = $sh.CreateShortcut($Path)
+    $lnk.TargetPath = $Target
+    $lnk.WorkingDirectory = Split-Path -Parent $Target
+    $lnk.IconLocation = "$Target,0"
+    $lnk.Description = 'Timer by CanOnder'
+    $lnk.Save()
+}
+
+function Set-UninstallInfo([string]$Exe) {
+    # Shows Timer in Windows "Apps", where it can be uninstalled (no admin rights needed)
+    if (-not (Test-Path $script:UninstallKey)) { [void](New-Item -Path $script:UninstallKey -Force) }
+    $size = 0
+    try { $size = [int]((Get-Item -LiteralPath $Exe).Length / 1024) } catch { }
+    $values = [ordered]@{
+        DisplayName = 'Timer by CanOnder'; DisplayVersion = $script:Version; Publisher = 'Can Onder'
+        DisplayIcon = "$Exe,0"; InstallLocation = (Split-Path -Parent $Exe)
+        UninstallString = "`"$Exe`" /uninstall"; URLInfoAbout = "https://github.com/$($script:Repo)"
+    }
+    foreach ($k in $values.Keys) { [void](New-ItemProperty -Path $script:UninstallKey -Name $k -Value $values[$k] -PropertyType String -Force) }
+    foreach ($k in 'NoModify', 'NoRepair') { [void](New-ItemProperty -Path $script:UninstallKey -Name $k -Value 1 -PropertyType DWord -Force) }
+    [void](New-ItemProperty -Path $script:UninstallKey -Name 'EstimatedSize' -Value $size -PropertyType DWord -Force)
+}
+
+function Install-Timer([bool]$Desktop) {
+    # Copies Timer.exe to the user's programs folder and adds shortcuts. Returns the new exe path.
+    $dir = $script:InstallDir
+    if (-not (Test-Path $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    $dst = Join-Path $dir 'Timer.exe'
+    if ($env:TIMER_EXE -ine $dst) { Copy-Item -LiteralPath $env:TIMER_EXE -Destination $dst -Force }
+    # Bring settings, profiles and log along, if the new folder has none yet
+    foreach ($f in 'timer.json', 'profiles.json', 'timer.log') {
+        $from = Join-Path $script:Root $f
+        $to = Join-Path $dir $f
+        if ((Test-Path $from) -and -not (Test-Path $to) -and ($from -ine $to)) { Copy-Item -LiteralPath $from -Destination $to }
+    }
+    New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Timer.lnk') $dst
+    if ($Desktop) { New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') $dst }
+    Set-UninstallInfo $dst
+    return $dst
+}
+
+function Remove-InstallInfo {
+    foreach ($p in @((Join-Path ([Environment]::GetFolderPath('Programs')) 'Timer.lnk'),
+                     (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk'))) {
+        Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -Path $script:UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Show-Setup {
+    # TimerSetup.exe: a small window that installs Timer for this user
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = T 'setupTitle'
+    $f.FormBorderStyle = 'FixedDialog'
+    $f.MinimizeBox = $false; $f.MaximizeBox = $false
+    $f.StartPosition = 'CenterScreen'
+    $f.ClientSize = New-Object System.Drawing.Size((S 440), (S 190))
+    $f.Icon = $script:AppIcon
+    $f.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $l = New-Control System.Windows.Forms.Label 15 15 410 70 (TF 'setupText' $script:Version $script:InstallDir)
+    $c = New-Control System.Windows.Forms.CheckBox 15 95 410 24 (T 'setupDesktop')
+    $c.Checked = $true
+    $ok = New-Control System.Windows.Forms.Button 215 140 110 34 (T 'setupInstall')
+    $no = New-Control System.Windows.Forms.Button 330 140 95 34 (T 'cancel')
+    $ok.DialogResult = 'OK'; $no.DialogResult = 'Cancel'
+    $f.Controls.AddRange(@($l, $c, $ok, $no))
+    $f.AcceptButton = $ok; $f.CancelButton = $no
+    Set-ControlTheme $f
+    if ($f.ShowDialog() -ne 'OK') { return }
+    try {
+        $exe = Install-Timer $c.Checked
+        Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+        [void][System.Windows.Forms.MessageBox]::Show((T 'setupDone'), (T 'setupTitle'))
+    } catch {
+        [void][System.Windows.Forms.MessageBox]::Show((TF 'setupFailed' $_.Exception.Message), (T 'setupTitle'))
+    }
+}
+
+function Invoke-Uninstall {
+    # Started by Windows "Apps" > Uninstall (Timer.exe /uninstall)
+    if (-not (Ask-YesNo (T 'uninstallQ') 'Warning')) { return }
+    Remove-InstallInfo
+    $dir = Split-Path -Parent $env:TIMER_EXE
+    if ($dir.TrimEnd('\') -ieq $script:InstallDir.TrimEnd('\')) {
+        # Only our own folder is removed, after this program has closed
+        Start-Process cmd.exe -ArgumentList "/c timeout /t 2 /nobreak >nul & rd /s /q `"$dir`"" -WindowStyle Hidden
+    }
+    [void][System.Windows.Forms.MessageBox]::Show((T 'uninstalled'), 'Timer')
+}
+
+function Install-FromSettings {
+    if (-not $env:TIMER_EXE -or (Test-Installed)) { return }
+    if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
+    if (-not (Ask-YesNo (TF 'setupText' $script:Version $script:InstallDir))) { return }
+    try {
+        Save-Settings
+        $exe = Install-Timer $true
+        Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+        $script:Deleted = $true   # close this copy without questions; the installed one is open now
+        $form.Close()
+    } catch { Show-Info (TF 'setupFailed' $_.Exception.Message) }
+}
+
+function Update-InstallRow {
+    if (-not $env:TIMER_EXE) {
+        $btnInstall.Enabled = $false
+        $btnInstall.Text = T 'install'
+        $script:ToolHelp[4].Text = T 'installExeOnly'
+    } elseif (Test-Installed) {
+        $btnInstall.Enabled = $false
+        $btnInstall.Text = T 'installed'
+        $script:ToolHelp[4].Text = TF 'installedHelp' $script:InstallDir
+    } else {
+        $btnInstall.Enabled = $true
+        $btnInstall.Text = T 'install'
+        $script:ToolHelp[4].Text = T 'installHelp'
     }
 }
 
@@ -2033,23 +2413,43 @@ function New-ToolRow($Y) {
     $script:ToolHelp += $l
     return $b
 }
-$btnAbort   = New-ToolRow 15
-$btnRestore = New-ToolRow 65
-$btnFolder  = New-ToolRow 115
-$btnDelete  = New-ToolRow 165
+$btnAbort   = New-ToolRow 8
+$btnRestore = New-ToolRow 50
+$btnFolder  = New-ToolRow 92
+$btnDelete  = New-ToolRow 134
+$btnInstall = New-ToolRow 176
 
-$grpSettings = New-Control System.Windows.Forms.GroupBox 10 225 455 160 ''
-$lblLanguage = New-Control System.Windows.Forms.Label 12 28 90 20 ''
-$cmbLanguage = New-Control System.Windows.Forms.ComboBox 105 25 180 24 $null
+$grpSettings = New-Control System.Windows.Forms.GroupBox 10 218 455 210 ''
+$lblLanguage = New-Control System.Windows.Forms.Label 12 26 110 20 ''
+$cmbLanguage = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbLanguage.DropDownStyle = 'DropDownList'
 foreach ($k in $script:LangNames.Keys) { [void]$cmbLanguage.Items.Add($script:LangNames[$k]) }
-$chkDark = New-Control System.Windows.Forms.CheckBox 12 60 300 22 ''
-$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 88 400 22 ''
+$lblAccent = New-Control System.Windows.Forms.Label 12 56 110 20 ''
+$cmbAccent = New-Control System.Windows.Forms.ComboBox 125 53 180 24 $null
+$cmbAccent.DropDownStyle = 'DropDownList'
+$chkDark = New-Control System.Windows.Forms.CheckBox 12 84 430 22 ''
+$chkGame = New-Control System.Windows.Forms.CheckBox 12 108 430 22 ''
+$chkGame.Checked = $true
+$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 132 430 22 ''
 $chkUpdates.Checked = $true
-$btnUpdate = New-Control System.Windows.Forms.Button 12 118 240 30 ''
+$btnUpdate = New-Control System.Windows.Forms.Button 12 162 240 30 ''
 $btnUpdate.AutoEllipsis = $true
-$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $chkDark, $chkUpdates, $btnUpdate))
-$tabTools.Controls.Add($grpSettings)
+foreach ($c in $chkDark, $chkGame, $chkUpdates) { $c.AutoEllipsis = $true }
+$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkUpdates, $btnUpdate))
+
+$grpMini = New-Control System.Windows.Forms.GroupBox 10 434 455 118 ''
+$lblMiniSize = New-Control System.Windows.Forms.Label 12 26 110 20 ''
+$cmbMiniSize = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
+$cmbMiniSize.DropDownStyle = 'DropDownList'
+$lblOpacity = New-Control System.Windows.Forms.Label 12 58 110 20 ''
+$trkOpacity = New-Control System.Windows.Forms.TrackBar 120 52 230 30 $null
+$trkOpacity.Minimum = 40; $trkOpacity.Maximum = 100; $trkOpacity.TickFrequency = 10; $trkOpacity.SmallChange = 5; $trkOpacity.LargeChange = 10
+$trkOpacity.Value = 85
+$lblOpacityVal = New-Control System.Windows.Forms.Label 355 58 60 20 '85%'
+$chkClickThrough = New-Control System.Windows.Forms.CheckBox 12 88 430 22 ''
+$chkClickThrough.AutoEllipsis = $true
+$grpMini.Controls.AddRange(@($lblMiniSize, $cmbMiniSize, $lblOpacity, $trkOpacity, $lblOpacityVal, $chkClickThrough))
+$tabTools.Controls.AddRange(@($grpSettings, $grpMini))
 
 # ---------- About tab ----------
 $txtAbout = New-Control System.Windows.Forms.TextBox 10 10 455 540 ''
@@ -2070,6 +2470,13 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 5.0
+- Added several commands in a row (;;)
+- Added game mode
+- Added accent colors
+- Added Mini mode settings: size, opacity and click-through
+- Added a setup program and uninstalling from Windows apps
+
 WHAT'S NEW IN 4.4
 - Added optimisations
 
@@ -2157,7 +2564,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3, 3.0, 3.1, 4.0, 4.1, 4.2, 4.3 and 4.4 were made by Claude
+Versions 2.3 to 5.0 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
@@ -2165,8 +2572,8 @@ this PowerShell window, made the exe version in 3.1,
 added the new modes, themes and languages in 4.0,
 polished everything in 4.1,
 added automatic updates in 4.2,
-made them safer in 4.3
-and made Timer start faster in 4.4.
+made them safer in 4.3, made Timer start faster in 4.4
+and added game mode, colors and a setup program in 5.0.
 "@ -replace "`r?`n", "`r`n")
 }
 
@@ -2178,7 +2585,6 @@ $mini.TopMost = $true
 $mini.StartPosition = 'Manual'
 $mini.Size = New-Object System.Drawing.Size((S 190), (S 62))
 $mini.BackColor = [System.Drawing.Color]::FromArgb(20, 20, 20)
-$mini.Opacity = 0.85
 $mini.Icon = $script:AppIcon
 $miniTime = New-Object System.Windows.Forms.Label
 $miniTime.Dock = 'Fill'
@@ -2308,6 +2714,20 @@ $btnAbort.Add_Click({ Stop-ScheduledShutdown })
 $btnRestore.Add_Click({ Restore-Settings })
 $btnFolder.Add_Click({ Start-Process explorer.exe -ArgumentList "`"$($script:Root)`"" })
 $btnDelete.Add_Click({ Remove-Timer })
+$btnInstall.Add_Click({ Install-FromSettings })
+$cmbAccent.Add_SelectedIndexChanged({
+    if ($script:Loading -or $cmbAccent.SelectedIndex -lt 0) { return }
+    $script:AccentIndex = $cmbAccent.SelectedIndex
+    Set-Theme
+    Request-Save
+})
+$cmbMiniSize.Add_SelectedIndexChanged({ if (-not $script:Loading) { if ($mini.Visible) { Set-MiniStyle }; Request-Save } })
+$trkOpacity.Add_ValueChanged({
+    $lblOpacityVal.Text = "$($trkOpacity.Value)%"
+    if (-not $script:Loading) { if ($mini.Visible) { Set-MiniStyle }; Request-Save }
+})
+$chkClickThrough.Add_CheckedChanged({ if (-not $script:Loading) { if ($mini.Visible) { Set-MiniStyle }; Request-Save } })
+$chkGame.Add_CheckedChanged({ Request-Save })
 $btnUpdate.Add_Click({ Test-Update -Manual })
 
 # Every setting is saved right after it changes
@@ -2427,6 +2847,17 @@ try {
     if ($null -ne $light) { $script:Dark = ([int]$light -eq 0) }
 } catch { }
 if ($saved -and $null -ne $saved.dark) { $script:Dark = [bool]$saved.dark }
+if ($saved -and $null -ne $saved.accent) { $script:AccentIndex = [Math]::Max(0, [Math]::Min(5, [int]$saved.accent)) }
+
+# TimerSetup.exe and "Uninstall" in Windows apps open only a small window, not the timer
+if ($env:TIMER_MODE -eq 'setup' -or $env:TIMER_MODE -eq 'uninstall') {
+    $script:LangCode = $langCode
+    Set-Palette
+    if ($env:TIMER_MODE -eq 'setup') { Show-Setup } else { Invoke-Uninstall }
+    $tray.Visible = $false
+    $tray.Dispose()
+    exit
+}
 
 $script:Loading = $true
 $cmbLanguage.SelectedIndex = [array]::IndexOf(@($script:LangNames.Keys), $langCode)
@@ -2435,6 +2866,11 @@ $script:Loading = $false
 
 Set-Palette
 Set-Language $langCode
+$script:Loading = $true
+$cmbAccent.SelectedIndex = $script:AccentIndex
+$script:Loading = $false
+# Keep the version shown in Windows apps up to date after an automatic update
+if (Test-Installed) { try { Set-UninstallInfo $env:TIMER_EXE } catch { } }
 if ($saved) {
     Use-Settings $saved
     # Window position, if it is still on a screen
