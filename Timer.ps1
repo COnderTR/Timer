@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 4.1 by CanOnder - PowerShell version
+#  Timer 4.2 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -81,7 +81,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '4.1'
+$script:Version     = '4.2'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -89,6 +89,8 @@ $script:LogFile     = Join-Path $script:Root 'timer.log'
 $script:Settings    = Join-Path $script:Root 'timer.json'
 $script:SettingsBak = Join-Path $script:Root 'timer.json.bak'
 $script:ProfileFile = Join-Path $script:Root 'profiles.json'
+# Updates come from the GitHub releases of this project
+$script:Repo        = 'COnderTR/Timer'
 # Old batch files are read in the OEM code page, like cmd does
 $script:Oem = [System.Text.Encoding]::GetEncoding(
     [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
@@ -113,7 +115,6 @@ en = @{
     procLabel = 'Program:'; procRefresh = 'Refresh'
     procHint = 'Timer waits until this program closes, then runs the command.'
     cmdLabel = 'Command when the time is out (empty = only notify):'; cmdHelper = 'CMD Helper...'
-    chkBeep = 'Beep + red in last 10 seconds'
     chkTray = 'Minimize to tray (background)'; chkPopup = 'Message box when time is out'
     grpProfile = 'Profiles'; profChoose = '(choose a profile)'; saveAs = 'Save as...'; delete = 'Delete'
     start = 'Start'; pause = 'Pause'; resume = 'Resume'; lap = 'Lap'; cancel = 'Cancel'; stop = 'Stop'; mini = 'Mini'
@@ -175,6 +176,14 @@ en = @{
     endProcCmd = '{0} closed. Running the command.'
     endProcNo = '{0} closed. Timer stopped.'
     endLoop = 'Time is out. Starting again.'
+    chkBeep = 'Red time in last 10 seconds'
+    chkUpdates = 'Check for updates at start'
+    btnUpdate = 'Check for updates now'
+    updAvailable = "Timer {0} is available. You have {1}.`n`n{2}`n`nUpdate now?"
+    updLatest = 'You have the latest version ({0}).'
+    updFailed = "Could not check for updates.`n`n{0}"
+    updDownloading = 'Downloading Timer {0}...'
+    updNoFile = 'The update file was not found in the release.'
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -187,7 +196,6 @@ tr = @{
     procLabel = 'Program:'; procRefresh = 'Yenile'
     procHint = 'Timer bu program kapanana kadar bekler, sonra komutu çalıştırır.'
     cmdLabel = 'Süre bitince çalışacak komut (boş = sadece bildir):'; cmdHelper = 'CMD Yardımcısı...'
-    chkBeep = 'Son 10 saniye bip + kırmızı'
     chkTray = 'Simge durumunda tepsiye git'; chkPopup = 'Süre bitince mesaj kutusu'
     grpProfile = 'Profiller'; profChoose = '(profil seç)'; saveAs = 'Kaydet...'; delete = 'Sil'
     start = 'Başlat'; pause = 'Duraklat'; resume = 'Devam'; lap = 'Tur'; cancel = 'İptal'; stop = 'Durdur'; mini = 'Mini'
@@ -249,6 +257,14 @@ tr = @{
     endProcCmd = '{0} kapandı. Komut çalıştırılıyor.'
     endProcNo = '{0} kapandı. Timer durdu.'
     endLoop = 'Süre doldu. Yeniden başlıyor.'
+    chkBeep = 'Son 10 saniye kırmızı'
+    chkUpdates = 'Açılışta güncellemeleri denetle'
+    btnUpdate = 'Güncellemeleri şimdi denetle'
+    updAvailable = "Timer {0} çıktı. Sende {1} var.`n`n{2}`n`nŞimdi güncellensin mi?"
+    updLatest = 'En son sürümü kullanıyorsun ({0}).'
+    updFailed = "Güncellemeler denetlenemedi.`n`n{0}"
+    updDownloading = 'Timer {0} indiriliyor...'
+    updNoFile = 'Güncelleme dosyası sürümde bulunamadı.'
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -261,7 +277,6 @@ de = @{
     procLabel = 'Programm:'; procRefresh = 'Aktualisieren'
     procHint = 'Timer wartet, bis dieses Programm beendet ist, und führt dann den Befehl aus.'
     cmdLabel = 'Befehl bei Ablauf (leer = nur benachrichtigen):'; cmdHelper = 'CMD-Hilfe...'
-    chkBeep = 'Piepton + Rot in den letzten 10 Sek.'
     chkTray = 'In den Infobereich minimieren'; chkPopup = 'Meldung bei Ablauf'
     grpProfile = 'Profile'; profChoose = '(Profil wählen)'; saveAs = 'Speichern...'; delete = 'Löschen'
     start = 'Start'; pause = 'Pause'; resume = 'Weiter'; lap = 'Runde'; cancel = 'Abbrechen'; stop = 'Stopp'; mini = 'Mini'
@@ -323,6 +338,14 @@ de = @{
     endProcCmd = '{0} wurde beendet. Der Befehl wird ausgeführt.'
     endProcNo = '{0} wurde beendet. Timer angehalten.'
     endLoop = 'Die Zeit ist um. Es geht von vorne los.'
+    chkBeep = 'Rot in den letzten 10 Sek.'
+    chkUpdates = 'Beim Start nach Updates suchen'
+    btnUpdate = 'Jetzt nach Updates suchen'
+    updAvailable = "Timer {0} ist verfügbar. Du hast {1}.`n`n{2}`n`nJetzt aktualisieren?"
+    updLatest = 'Du hast die neueste Version ({0}).'
+    updFailed = "Updates konnten nicht geprüft werden.`n`n{0}"
+    updDownloading = 'Timer {0} wird heruntergeladen...'
+    updNoFile = 'Die Update-Datei wurde im Release nicht gefunden.'
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -335,7 +358,6 @@ ru = @{
     procLabel = 'Программа:'; procRefresh = 'Обновить'
     procHint = 'Таймер ждёт закрытия этой программы, затем выполняет команду.'
     cmdLabel = 'Команда по окончании (пусто = только уведомить):'; cmdHelper = 'Помощник CMD...'
-    chkBeep = 'Сигнал + красный в последние 10 сек'
     chkTray = 'Сворачивать в трей'; chkPopup = 'Окно сообщения по окончании'
     grpProfile = 'Профили'; profChoose = '(выберите профиль)'; saveAs = 'Сохранить...'; delete = 'Удалить'
     start = 'Старт'; pause = 'Пауза'; resume = 'Продолжить'; lap = 'Круг'; cancel = 'Отмена'; stop = 'Стоп'; mini = 'Мини'
@@ -397,6 +419,14 @@ ru = @{
     endProcCmd = '{0} закрыта. Выполняется команда.'
     endProcNo = '{0} закрыта. Таймер остановлен.'
     endLoop = 'Время вышло. Начинаю заново.'
+    chkBeep = 'Красный в последние 10 сек'
+    chkUpdates = 'Проверять обновления при запуске'
+    btnUpdate = 'Проверить обновления'
+    updAvailable = "Доступен Timer {0}. У вас {1}.`n`n{2}`n`nОбновить сейчас?"
+    updLatest = 'У вас последняя версия ({0}).'
+    updFailed = "Не удалось проверить обновления.`n`n{0}"
+    updDownloading = 'Загрузка Timer {0}...'
+    updNoFile = 'Файл обновления не найден в релизе.'
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -409,7 +439,6 @@ zh = @{
     procLabel = '程序：'; procRefresh = '刷新'
     procHint = '计时器会等待该程序关闭，然后运行命令。'
     cmdLabel = '时间到时运行的命令（留空 = 仅通知）：'; cmdHelper = 'CMD 助手...'
-    chkBeep = '最后 10 秒蜂鸣 + 红色'
     chkTray = '最小化到托盘（后台）'; chkPopup = '时间到时显示消息框'
     grpProfile = '配置文件'; profChoose = '（选择配置文件）'; saveAs = '另存为...'; delete = '删除'
     start = '开始'; pause = '暂停'; resume = '继续'; lap = '计圈'; cancel = '取消'; stop = '停止'; mini = '迷你'
@@ -471,6 +500,14 @@ zh = @{
     endProcCmd = '{0} 已关闭。正在运行命令。'
     endProcNo = '{0} 已关闭。计时器已停止。'
     endLoop = '时间到。重新开始。'
+    chkBeep = '最后 10 秒显示红色'
+    chkUpdates = '启动时检查更新'
+    btnUpdate = '立即检查更新'
+    updAvailable = "Timer {0} 已发布。你的版本是 {1}。`n`n{2}`n`n现在更新吗？"
+    updLatest = '你使用的是最新版本（{0}）。'
+    updFailed = "无法检查更新。`n`n{0}"
+    updDownloading = '正在下载 Timer {0}...'
+    updNoFile = '在发布中找不到更新文件。'
 }
 }
 
@@ -484,7 +521,6 @@ $script:EndTime  = [DateTime]::MinValue
 $script:Left     = [TimeSpan]::Zero
 $script:Total    = 0
 $script:ClockText = ''
-$script:LastBeep = -1
 $script:Phase    = 'normal'    # normal, work, break (Pomodoro)
 $script:Round    = 0
 $script:Done     = 0
@@ -760,6 +796,7 @@ function Set-Language([string]$Code) {
     $btnFolder.Text = T 'folder';   $script:ToolHelp[2].Text = T 'folderHelp'
     $btnDelete.Text = T 'del';      $script:ToolHelp[3].Text = T 'delHelp'
     $grpSettings.Text = T 'grpSettings'; $lblLanguage.Text = T 'language'; $chkDark.Text = T 'dark'
+    $chkUpdates.Text = T 'chkUpdates'; $btnUpdate.Text = T 'btnUpdate'
 
     $menuShow.Text = T 'trayOpen'; $menuCancel.Text = T 'trayCancel'; $menuExit.Text = T 'trayExit'
     $menuMini.Text = T 'mini'
@@ -942,6 +979,7 @@ function Get-SettingsObject {
         mini = $mini
         window = $win
         statsPeriod = [int]$cmbPeriod.SelectedIndex
+        updates = $chkUpdates.Checked
     }
 }
 
@@ -977,6 +1015,7 @@ function Use-Settings($o) {
         $chkSound.Checked = $(if ($null -ne $o.sound) { [bool]$o.sound } else { $true }); $chkBeep.Checked = [bool]$o.beep
         $chkTray.Checked = [bool]$o.tray; $chkPopup.Checked = [bool]$o.popup
         if ($o.mini) { $script:MiniPos = New-Object System.Drawing.Point([int]$o.mini.x, [int]$o.mini.y) }
+        if ($null -ne $o.updates) { $chkUpdates.Checked = [bool]$o.updates }
         if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 2) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
         }
@@ -1159,7 +1198,6 @@ function Set-Running([bool]$Running) {
 function Start-Phase([int]$Seconds, [string]$Label) {
     $script:Total    = $Seconds
     $script:EndTime  = (Get-Date).AddSeconds($Seconds)
-    $script:LastBeep = -1
     $script:State    = 'running'
     $lblStatus.Text  = $Label
     Set-Running $true
@@ -1407,14 +1445,8 @@ function Update-Display {
     if ($secs -lt 0) { $secs = 0 }
     $text = Format-Seconds $secs
     $color = $script:Pal.Accent
-    # Last 10 seconds: red time and a beep every second
-    if ($secs -le 10 -and $chkBeep.Checked) {
-        $color = $script:Pal.Warn
-        if ($secs -ne $script:LastBeep -and $secs -gt 0) {
-            $script:LastBeep = $secs
-            [System.Media.SystemSounds]::Beep.Play()
-        }
-    }
+    # Last 10 seconds: red time
+    if ($secs -le 10 -and $chkBeep.Checked) { $color = $script:Pal.Warn }
     Set-TimeText $text $color
     $form.Text = "Timer ($text)"
     $t = 'Timer ' + $text + ' - ' + $lblStatus.Text
@@ -1577,6 +1609,104 @@ function Remove-Timer {
     }
     [void][System.Windows.Forms.MessageBox]::Show((T 'deleted'), 'Timer')
     $script:Deleted = $true
+    $form.Close()
+}
+
+function Get-Web {
+    # GitHub needs TLS 1.2 and a User-Agent
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch { }
+    $wc = New-Object System.Net.WebClient
+    $wc.Headers.Add('User-Agent', 'Timer-by-CNDER')
+    $wc.Encoding = [System.Text.Encoding]::UTF8
+    return $wc
+}
+
+function Test-Update([switch]$Manual) {
+    # Asks GitHub for the newest release and offers to install it
+    $form.Cursor = 'WaitCursor'
+    try {
+        $wc = Get-Web
+        $json = $wc.DownloadString("https://api.github.com/repos/$($script:Repo)/releases/latest")
+        $rel = $json | ConvertFrom-Json
+    } catch {
+        $form.Cursor = 'Default'
+        if ($Manual) { Show-Info (TF 'updFailed' $_.Exception.Message) }
+        return
+    }
+    $form.Cursor = 'Default'
+    $tag = ([string]$rel.tag_name).TrimStart('v', 'V')
+    $newVer = $null
+    if (-not [Version]::TryParse($tag, [ref]$newVer)) { return }
+    if ($newVer -le [Version]$script:Version) {
+        if ($Manual) { Show-Info (TF 'updLatest' $script:Version) }
+        return
+    }
+    if ($script:State -ne 'idle') {
+        if ($Manual) { Show-Info (T 'stopFirst') }
+        return
+    }
+    # Show the "What's new" part of the release notes
+    $notes = ([string]$rel.body) -replace "`r", ''
+    $i = $notes.IndexOf('## What')
+    if ($i -ge 0) { $notes = $notes.Substring($i) }
+    $notes = ($notes -replace '(?m)^#+\s*', '') -replace '\*\*', ''
+    if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
+    if (-not (Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim()))) { return }
+    Install-Update $rel $tag
+}
+
+function Install-Update($Rel, [string]$Tag) {
+    $isExe = [bool]$env:TIMER_EXE
+    $want = $(if ($isExe) { 'Timer.exe' } else { 'Timer.ps1' })
+    $url = $null
+    foreach ($a in @($Rel.assets)) { if ($a.name -eq $want) { $url = $a.browser_download_url } }
+    if (-not $url -and -not $isExe) { $url = "https://raw.githubusercontent.com/$($script:Repo)/$($Rel.tag_name)/Timer.ps1" }
+    if (-not $url) { Show-Info (T 'updNoFile'); return }
+
+    $lblStatus.Text = TF 'updDownloading' $Tag
+    $form.Cursor = 'WaitCursor'
+    [System.Windows.Forms.Application]::DoEvents()
+    try {
+        if ($isExe) {
+            $target = $env:TIMER_EXE
+            $new = $target + '.new'
+            (Get-Web).DownloadFile($url, $new)
+            if ((Get-Item -LiteralPath $new).Length -lt 10000) { throw 'The downloaded file is too small.' }
+            # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
+            $cmdFile = Join-Path $env:TEMP 'timer_update.cmd'
+            $lines = @(
+                '@echo off',
+                'set n=0',
+                ':wait',
+                'timeout /t 1 /nobreak >nul',
+                'set /a n+=1',
+                ('move /y "{0}" "{1}" >nul 2>&1 && goto done' -f $new, $target),
+                'if %n% lss 30 goto wait',
+                'exit /b',
+                ':done',
+                ('start "" "{0}"' -f $target),
+                'del "%~f0"')
+            [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
+            Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
+        } else {
+            $target = Join-Path $script:Root 'Timer.ps1'
+            $text = (Get-Web).DownloadString($url)
+            if ($text.Length -lt 10000 -or $text -notmatch 'Timer') { throw 'The downloaded file is not valid.' }
+            # UTF-8 with BOM, so Windows PowerShell reads the other languages right
+            [IO.File]::WriteAllText($target, $text.TrimStart([char]0xFEFF), (New-Object System.Text.UTF8Encoding($true)))
+            $bat = Join-Path $script:Root 'Timer.bat'
+            if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
+            else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$target`"" }
+        }
+    } catch {
+        $form.Cursor = 'Default'
+        $lblStatus.Text = T 'ready'
+        Show-Info (TF 'updFailed' $_.Exception.Message)
+        return
+    }
+    Write-TimerLog "UPDATE to $Tag"
+    Save-Settings
+    $script:Deleted = $true   # close without questions
     $form.Close()
 }
 
@@ -1788,13 +1918,17 @@ $btnRestore = New-ToolRow 65
 $btnFolder  = New-ToolRow 115
 $btnDelete  = New-ToolRow 165
 
-$grpSettings = New-Control System.Windows.Forms.GroupBox 10 225 455 95 ''
+$grpSettings = New-Control System.Windows.Forms.GroupBox 10 225 455 160 ''
 $lblLanguage = New-Control System.Windows.Forms.Label 12 28 90 20 ''
 $cmbLanguage = New-Control System.Windows.Forms.ComboBox 105 25 180 24 $null
 $cmbLanguage.DropDownStyle = 'DropDownList'
 foreach ($k in $script:LangNames.Keys) { [void]$cmbLanguage.Items.Add($script:LangNames[$k]) }
 $chkDark = New-Control System.Windows.Forms.CheckBox 12 60 300 22 ''
-$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $chkDark))
+$chkUpdates = New-Control System.Windows.Forms.CheckBox 12 88 400 22 ''
+$chkUpdates.Checked = $true
+$btnUpdate = New-Control System.Windows.Forms.Button 12 118 240 30 ''
+$btnUpdate.AutoEllipsis = $true
+$grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $chkDark, $chkUpdates, $btnUpdate))
 $tabTools.Controls.Add($grpSettings)
 
 # ---------- About tab ----------
@@ -1816,6 +1950,11 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 4.2
+- Added automatic update check from GitHub
+- Added a "Check for updates now" button
+- Removed the beep in the last 10 seconds
+
 WHAT'S NEW IN 4.1
 - Added an alarm melody when time is out
 - Added messages that say what happened
@@ -1886,13 +2025,14 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3, 3.0, 3.1, 4.0 and 4.1 were made by Claude
+Versions 2.3, 3.0, 3.1, 4.0, 4.1 and 4.2 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
-this PowerShell window, made the exe version in 3.1
-added the new modes, themes and languages in 4.0
-and polished everything in 4.1.
+this PowerShell window, made the exe version in 3.1,
+added the new modes, themes and languages in 4.0,
+polished everything in 4.1
+and added automatic updates in 4.2.
 "@ -replace "`r?`n", "`r`n")
 }
 
@@ -2034,6 +2174,8 @@ $btnAbort.Add_Click({ Stop-ScheduledShutdown })
 $btnRestore.Add_Click({ Restore-Settings })
 $btnFolder.Add_Click({ Start-Process explorer.exe -ArgumentList "`"$($script:Root)`"" })
 $btnDelete.Add_Click({ Remove-Timer })
+$btnUpdate.Add_Click({ Test-Update -Manual })
+$chkUpdates.Add_CheckedChanged({ if (-not $script:Loading) { Save-Settings } })
 
 $cmbLanguage.Add_SelectedIndexChanged({
     if ($script:Loading) { return }
@@ -2171,5 +2313,13 @@ Update-ModePanels
 Set-Theme
 $lblTime.ForeColor = $script:Pal.Accent
 $form.Add_Shown({ Remove-OldFiles; Save-Settings; New-AlarmSound })
+# Check for updates 2 seconds after the window opens
+$updTimer = New-Object System.Windows.Forms.Timer
+$updTimer.Interval = 2000
+$updTimer.Add_Tick({
+    $updTimer.Stop()
+    if ($chkUpdates.Checked) { Test-Update }
+})
+$updTimer.Start()
 $ticker.Start()
 [System.Windows.Forms.Application]::Run($form)
