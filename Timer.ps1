@@ -1,12 +1,14 @@
 ﻿# ============================================================
-#  Timer 5.1 by CanOnder - PowerShell version
+#  Timer 5.3 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
 #    timer.json       last used settings
 #    timer.json.bak   previous settings (Restore in Tools)
 #    profiles.json    saved profiles
-#    timer.log        log of every timer (Statistics use it)
+#    timer.log        detailed log of everything Timer does (Statistics use it too)
+#    timer.log.1-3    older parts of the log (a new part starts at 1 MB)
+#    timer.history.log  timer results kept from log parts that were removed (for Statistics)
 # ============================================================
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -30,6 +32,18 @@ if ($PSVersionTable.PSVersion.Major -lt 3) {
 
 # Show startup errors in a message box, since the console window is hidden
 trap {
+    try {
+        if (Get-Command Write-Log -ErrorAction SilentlyContinue) {
+            Write-Log 'ERROR' 'APP' 'Could not start' ([ordered]@{
+                error = $_.Exception.Message; type = $_.Exception.GetType().FullName
+                line = $_.InvocationInfo.ScriptLineNumber; code = $_.InvocationInfo.Line.Trim(); stack = $_.ScriptStackTrace })
+        } else {
+            $logDir = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
+            [IO.File]::AppendAllText((Join-Path $logDir 'timer.log'),
+                ('[{0}] ERROR #---- APP      Could not start | error="{1}" line={2}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff'),
+                ($_.Exception.Message -replace '"', '""' -replace "`r?`n", '\n'), $_.InvocationInfo.ScriptLineNumber) + "`r`n", [Text.Encoding]::UTF8)
+        }
+    } catch { }
     [void][System.Windows.Forms.MessageBox]::Show("Timer could not start:`n`n$_`n`nLine: $($_.InvocationInfo.ScriptLineNumber)", 'Timer error')
     break
 }
@@ -98,32 +112,42 @@ namespace TimerApp {
         static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
         [DllImport("user32.dll")]
         static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-        // True while a full-screen game, video or presentation is in front.
-        // Only the window in front counts: not Timer itself, not the desktop and not a normal
-        // maximized window. (State 2 "busy" alone also came on with no game open.)
+        // True only while a game runs in real (exclusive) full screen.
+        // Windowed / borderless full screen does not count (state 3 = Direct3D full screen).
         public static bool IsFullscreen() {
+            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 3; } catch { }
+            return false;
+        }
+        // For the log: Windows notification state and the window in front.
+        // quns: 1 not present, 2 busy, 3 Direct3D full screen, 4 presentation, 5 accepts notifications, 6 quiet time, 7 app
+        public static string ScreenInfo() {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
             try {
-                int s;
-                if (SHQueryUserNotificationState(out s) == 0 && (s == 3 || s == 4)) return true;
+                int s = -1;
+                SHQueryUserNotificationState(out s);
+                sb.Append("quns=").Append(s);
                 IntPtr h = GetForegroundWindow();
-                if (h == IntPtr.Zero || h == GetShellWindow()) return false;
-                uint pid;
+                uint pid = 0;
                 GetWindowThreadProcessId(h, out pid);
-                if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
-                System.Text.StringBuilder cls = new System.Text.StringBuilder(64);
-                GetClassName(h, cls, 64);
-                string c = cls.ToString();
-                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
-                if (IsZoomed(h) && (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) return false;
+                string name = "?";
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+                System.Text.StringBuilder cls = new System.Text.StringBuilder(128);
+                GetClassName(h, cls, 128);
+                sb.Append(" front=").Append(name).Append(" front_pid=").Append(pid);
+                sb.Append(" front_class=").Append(cls.ToString().Replace(" ", "_"));
                 RECT r;
-                if (!GetWindowRect(h, out r)) return false;
+                if (GetWindowRect(h, out r)) sb.Append(" front_rect=").Append(r.Left).Append(',').Append(r.Top).Append(',').Append(r.Right).Append(',').Append(r.Bottom);
                 MONITORINFO mi = new MONITORINFO();
                 mi.Size = Marshal.SizeOf(typeof(MONITORINFO));
-                if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
-                return r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top &&
-                       r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
-            } catch { }
-            return false;
+                if (GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) {
+                    sb.Append(" monitor=").Append(mi.Monitor.Left).Append(',').Append(mi.Monitor.Top).Append(',').Append(mi.Monitor.Right).Append(',').Append(mi.Monitor.Bottom);
+                    bool covers = r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top && r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
+                    sb.Append(" covers_monitor=").Append(covers ? "true" : "false");
+                }
+                sb.Append(" zoomed=").Append(IsZoomed(h) ? "true" : "false");
+                sb.Append(" caption=").Append((GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000 ? "true" : "false");
+            } catch (Exception e) { sb.Append(" info_error=").Append(e.GetType().Name); }
+            return sb.ToString();
         }
         [DllImport("user32.dll")]
         static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -150,14 +174,18 @@ namespace TimerApp {
 }
 '@
 $script:HasNative = $false
+$script:NativeHow = 'built into Timer.exe'
+$script:NativeError = ''
 try {
     if (-not ('TimerApp.Native' -as [type])) {
+        $script:NativeHow = 'cached dll'
         $sha = [Security.Cryptography.SHA256]::Create()
         $hash = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:NativeSource)) | Select-Object -First 6 | ForEach-Object { $_.ToString('x2') }) -join '')
         $sha.Dispose()
         $cacheDir = Join-Path $env:LOCALAPPDATA 'TimerByCanOnder'
         $dll = Join-Path $cacheDir "TimerNative-$hash.dll"
         if (-not (Test-Path $dll)) {
+            $script:NativeHow = 'compiled to cache'
             if (-not (Test-Path $cacheDir)) { [void](New-Item -ItemType Directory -Path $cacheDir) }
             Add-Type -TypeDefinition $script:NativeSource -OutputAssembly $dll -OutputType Library
         }
@@ -166,7 +194,9 @@ try {
     $script:HasNative = $true
 } catch {
     # Cache not usable: compile in memory like before
-    try { Add-Type -TypeDefinition $script:NativeSource; $script:HasNative = $true } catch { $script:HasNative = $false }
+    $script:NativeError = $_.Exception.Message
+    $script:NativeHow = 'compiled in memory'
+    try { Add-Type -TypeDefinition $script:NativeSource; $script:HasNative = $true } catch { $script:HasNative = $false; $script:NativeHow = 'not available'; $script:NativeError += ' / ' + $_.Exception.Message }
 }
 
 # Sharp text on high-DPI screens (125%, 150%...): Windows must not stretch the window.
@@ -203,6 +233,255 @@ $script:Oem = [System.Text.Encoding]::GetEncoding(
 $script:Alarm = $null   # alarm melody, made in New-AlarmSound
 
 # ============================================================
+#  Log (timer.log)
+# ============================================================
+# One line per event. Example:
+#   [2026-12-06 23:07:12.345] INFO  #1a2b TIMER    DONE   COUNTDOWN 5 | run=3 planned_s=5 actual_s=5.012 late_ms=12
+# - date and time with milliseconds
+# - level: DEBUG (details), INFO (normal events), WARN (something odd), ERROR (something failed)
+# - #1a2b: id of this Timer window (two open Timer windows write to the same log)
+# - area: APP, ENV, SETTINGS, PROFILE, TIMER, CMD, UI, GAME, MINI, STATS, TOOLS, UPDATE, INSTALL, LOG, PS
+# - the event, then after " | " details as key=value. Values with spaces are in "quotes"
+#   (a quote inside is written twice), line breaks are written as \n. Numbers use a dot.
+# Statistics use only TIMER lines that start with DONE, PROC, POMO, SWATCH or CANCEL,
+# plus the old log lines of version 5.2 and before ([dd.MM.yyyy HH:mm:ss] TEXT).
+$script:Inv          = [Globalization.CultureInfo]::InvariantCulture
+$script:LogMaxBytes  = 1MB      # then the log moves to timer.log.1 and a new part starts
+$script:LogKeep      = 3        # timer.log.1 ... timer.log.3
+$script:HistoryFile  = Join-Path $script:Root 'timer.history.log'
+$script:SessionId    = '{0:x4}' -f (Get-Random -Maximum 65536)
+$script:SessionStart = Get-Date
+$script:LogRecent    = New-Object System.Collections.Generic.List[string]   # for the Log tab
+$script:LogDirty     = $false
+$script:LogWrites    = 0
+$script:ErrSeen      = @{}
+$script:RunId        = 0
+$script:LoopCount    = 0
+$script:PhaseStart   = [DateTime]::MinValue
+$script:ExitReason   = ''
+$script:LastSaved    = $null
+
+function Format-LogValue($v) {
+    if ($null -eq $v) { return 'null' }
+    if ($v -is [bool]) { return $(if ($v) { 'true' } else { 'false' }) }
+    if ($v -is [DateTime]) { return $v.ToString('yyyy-MM-ddTHH:mm:ss.fff', $script:Inv) }
+    if ($v -is [TimeSpan]) { return $v.TotalSeconds.ToString('0.###', $script:Inv) }
+    if ($v -is [double] -or $v -is [single] -or $v -is [decimal]) { return ([double]$v).ToString('0.###', $script:Inv) }
+    if ($v -is [int] -or $v -is [long] -or $v -is [uint32] -or $v -is [uint64]) { return ([string]$v) }
+    if ($v -is [System.Collections.IEnumerable] -and $v -isnot [string]) {
+        $v = (@($v) | ForEach-Object { [string]$_ }) -join ','
+    }
+    $t = ([string]$v) -replace "`r?`n", '\n' -replace "`t", ' '
+    if ($t -eq '' -or $t -match '[\s"=|]') { return '"' + ($t -replace '"', '""') + '"' }
+    return $t
+}
+
+function Get-LogFiles {
+    # Oldest first: timer.log.3, timer.log.2, timer.log.1, timer.log
+    $list = @()
+    for ($i = $script:LogKeep; $i -ge 1; $i--) {
+        $f = '{0}.{1}' -f $script:LogFile, $i
+        if (Test-Path -LiteralPath $f) { $list += $f }
+    }
+    if (Test-Path -LiteralPath $script:LogFile) { $list += $script:LogFile }
+    return $list
+}
+
+function Get-StatEntry([string]$Line) {
+    # A timer result from one log line, or $null. Reads the new and the old line format.
+    if ($Line.Length -lt 25) { return $null }
+    if ($Line[0] -ne '[') { return $null }
+    $date = $null; $text = $null
+    if ($Line[5] -eq '-') {
+        if ($Line -notmatch '^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d{3}\] INFO\s+#\w+ TIMER\s+(.*)$') { return $null }
+        $date = $Matches[1]; $text = $Matches[2]; $fmt = 'yyyy-MM-dd HH:mm:ss'
+        $bar = $text.IndexOf(' | ')
+        if ($bar -ge 0) { $text = $text.Substring(0, $bar) }
+    } else {
+        if ($Line -notmatch '^\[(\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d)\] (.*)$') { return $null }
+        $date = $Matches[1]; $text = $Matches[2]; $fmt = 'dd.MM.yyyy HH:mm:ss'
+    }
+    if ($text -notmatch '^(DONE|PROC|POMO|SWATCH|CANCEL)\b') { return $null }
+    $kind = $Matches[1]
+    $d = [DateTime]::MinValue
+    if (-not [DateTime]::TryParseExact($date, $fmt, $script:Inv, 'None', [ref]$d)) { return $null }
+    $sec = 0
+    if ($text -match '(\d+)\s*$') { $sec = [int]$Matches[1] }
+    if ($kind -eq 'POMO' -and $text -notmatch '^POMO\s+WORK') { return $null }
+    return [pscustomobject]@{ Date = $d; Kind = $kind; Seconds = $sec }
+}
+
+function Move-LogFiles {
+    # The log is too big: timer.log -> timer.log.1 -> ... The oldest part is removed,
+    # but its timer results go to timer.history.log first, so Statistics keep them.
+    $oldest = '{0}.{1}' -f $script:LogFile, $script:LogKeep
+    $kept = 0
+    if (Test-Path -LiteralPath $oldest) {
+        $keep = New-Object System.Collections.Generic.List[string]
+        foreach ($l in [IO.File]::ReadAllLines($oldest, [Text.Encoding]::UTF8)) {
+            if (Get-StatEntry $l) { $keep.Add($l) }
+        }
+        if ($keep.Count -gt 0) { [IO.File]::AppendAllLines($script:HistoryFile, $keep, [Text.Encoding]::UTF8) }
+        $kept = $keep.Count
+        Remove-Item -LiteralPath $oldest -Force
+    }
+    for ($i = $script:LogKeep - 1; $i -ge 1; $i--) {
+        $f = '{0}.{1}' -f $script:LogFile, $i
+        if (Test-Path -LiteralPath $f) { Move-Item -LiteralPath $f -Destination ('{0}.{1}' -f $script:LogFile, ($i + 1)) -Force }
+    }
+    Move-Item -LiteralPath $script:LogFile -Destination ($script:LogFile + '.1') -Force
+    return $kept
+}
+
+function Add-LogLine([string]$Line) {
+    $script:LogWrites++
+    # Check the size now and then (every 50 lines and on the first one)
+    if ($script:LogWrites % 50 -eq 1) {
+        try {
+            $fi = New-Object IO.FileInfo($script:LogFile)
+            if ($fi.Exists -and $fi.Length -gt $script:LogMaxBytes) {
+                $size = $fi.Length
+                $kept = Move-LogFiles
+                $note = ('[{0}] INFO  #{1} LOG      New log part started | previous_bytes={2} max_bytes={3} results_kept_in_history={4}' -f `
+                    (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff', $script:Inv), $script:SessionId, $size, $script:LogMaxBytes, $kept)
+                [IO.File]::AppendAllText($script:LogFile, $note + "`r`n", [Text.Encoding]::UTF8)
+            }
+        } catch { }
+    }
+    # Another Timer window may be writing at the same moment: try again a few times
+    for ($try = 0; $try -lt 4; $try++) {
+        try { [IO.File]::AppendAllText($script:LogFile, $Line + "`r`n", [Text.Encoding]::UTF8); break }
+        catch { Start-Sleep -Milliseconds 15 }
+    }
+    $script:LogRecent.Add($Line)
+    if ($script:LogRecent.Count -gt 3000) { $script:LogRecent.RemoveRange(0, 500) }
+    $script:LogDirty = $true
+}
+
+function Write-Log([string]$Level, [string]$Area, [string]$Text, $Data) {
+    # $Data: an [ordered] hashtable (key=value), or a ready string of key=value pairs
+    try {
+        $line = '[{0}] {1} #{2} {3} {4}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff', $script:Inv),
+            $Level.PadRight(5), $script:SessionId, $Area.PadRight(8), ($Text -replace "`r?`n", '\n')
+        if ($Data -is [string]) {
+            if ($Data) { $line += ' | ' + $Data }
+        } elseif ($Data -and $Data.Count -gt 0) {
+            $pairs = foreach ($k in $Data.Keys) { '{0}={1}' -f $k, (Format-LogValue $Data[$k]) }
+            $line += ' | ' + ($pairs -join ' ')
+        }
+        Add-LogLine $line
+    } catch { }
+}
+
+function Write-TimerLog([string]$Message, $Data) {
+    # Timer results and steps (Statistics read DONE, PROC, POMO WORK, SWATCH and CANCEL)
+    if ($null -eq $Data) { $Data = [ordered]@{} }
+    if ($Data -isnot [string] -and -not $Data.Contains('run')) {
+        $d2 = [ordered]@{ run = $script:RunId }
+        foreach ($k in $Data.Keys) { $d2[$k] = $Data[$k] }
+        $Data = $d2
+    }
+    Write-Log 'INFO' 'TIMER' $Message $Data
+}
+
+function Get-ErrorData($Err) {
+    # Details of a PowerShell error for the log
+    $d = [ordered]@{}
+    if ($Err -is [Management.Automation.ErrorRecord]) {
+        $d.error = $Err.Exception.Message
+        $d.type = $Err.Exception.GetType().FullName
+        if ($Err.Exception.InnerException) { $d.inner = $Err.Exception.InnerException.Message }
+        $d.category = [string]$Err.CategoryInfo.Category
+        if ($Err.InvocationInfo) {
+            $d.line = $Err.InvocationInfo.ScriptLineNumber
+            $d.command = [string]$Err.InvocationInfo.MyCommand
+            $d.code = ([string]$Err.InvocationInfo.Line).Trim()
+        }
+        if ($Err.ScriptStackTrace) { $d.stack = $Err.ScriptStackTrace }
+    } elseif ($Err -is [Exception]) {
+        $d.error = $Err.Message; $d.type = $Err.GetType().FullName
+        if ($Err.StackTrace) { $d.stack = $Err.StackTrace.Trim() }
+    } else { $d.error = [string]$Err }
+    return $d
+}
+
+function Write-PSErrors {
+    # Every PowerShell error that happened since the last check (also the hidden ones).
+    # The same error is written 5 times at most, then once every 100 times.
+    if ($Error.Count -eq 0) { return }
+    $items = @($Error)
+    $Error.Clear()
+    [array]::Reverse($items)
+    foreach ($er in $items) {
+        $d = Get-ErrorData $er
+        $key = '{0}@{1}' -f $d.error, $d.line
+        $n = 1
+        if ($script:ErrSeen.ContainsKey($key)) { $n = $script:ErrSeen[$key] + 1 }
+        $script:ErrSeen[$key] = $n
+        if ($n -gt 5 -and $n % 100 -ne 0) { continue }
+        $d2 = [ordered]@{ times = $n }
+        foreach ($k in $d.Keys) { $d2[$k] = $d[$k] }
+        Write-Log 'WARN' 'PS' 'PowerShell error' $d2
+    }
+}
+
+function Get-ScreenData {
+    $list = @()
+    foreach ($sc in [System.Windows.Forms.Screen]::AllScreens) {
+        $b = $sc.Bounds; $w = $sc.WorkingArea
+        $list += ('{0}{1}x{2}@{3},{4}(work {5}x{6})' -f $(if ($sc.Primary) { '*' } else { '' }), $b.Width, $b.Height, $b.X, $b.Y, $w.Width, $w.Height)
+    }
+    return ($list -join ';')
+}
+
+function Write-SessionInfo {
+    # Everything about this computer and this start, to find bugs that happen only on some PCs
+    $p = [Diagnostics.Process]::GetCurrentProcess()
+    $os = [ordered]@{}
+    try {
+        $cv = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+        $os.name = [string]$cv.ProductName
+        $os.release = $(if ($cv.DisplayVersion) { [string]$cv.DisplayVersion } else { [string]$cv.ReleaseId })
+        $os.build = '{0}.{1}' -f $cv.CurrentBuild, $cv.UBR
+        if ($cv.CSDVersion) { $os.sp = [string]$cv.CSDVersion }
+    } catch { $os.name = [Environment]::OSVersion.VersionString }
+    $os.version = [Environment]::OSVersion.Version.ToString()
+    $os.os64 = [Environment]::Is64BitOperatingSystem
+    $os.process64 = [Environment]::Is64BitProcess
+    $net = ''
+    try { $net = [string](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction Stop).Release } catch { }
+    $admin = $false
+    try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
+
+    Write-Log 'INFO' 'APP' "Timer $($script:Version) started" ([ordered]@{
+        version = $script:Version; date = $script:VersionDate
+        how = $(if ($env:TIMER_EXE) { 'Timer.exe' } else { 'Timer.bat / Timer.ps1' })
+        mode = $(if ($env:TIMER_MODE) { $env:TIMER_MODE } else { 'normal' })
+        pid = $PID; session = $script:SessionId
+        process_started = $p.StartTime
+        args = ([Environment]::GetCommandLineArgs() | Select-Object -Skip 1) })
+    Write-Log 'INFO' 'ENV' 'Windows' $os
+    Write-Log 'INFO' 'ENV' 'PowerShell and .NET' ([ordered]@{
+        powershell = $PSVersionTable.PSVersion.ToString(); edition = [string]$PSVersionTable.PSEdition
+        clr = [string]$PSVersionTable.CLRVersion; net_release = $net
+        host = $Host.Name; apartment = [Threading.Thread]::CurrentThread.GetApartmentState()
+        language_mode = [string]$ExecutionContext.SessionState.LanguageMode })
+    Write-Log 'INFO' 'ENV' 'User and region' ([ordered]@{
+        admin = $admin; culture = [Globalization.CultureInfo]::CurrentCulture.Name
+        ui_culture = [Globalization.CultureInfo]::CurrentUICulture.Name
+        timezone = [TimeZoneInfo]::Local.Id; utc_offset = [TimeZoneInfo]::Local.GetUtcOffset((Get-Date)).ToString()
+        oem_codepage = $script:Oem.CodePage })
+    Write-Log 'INFO' 'ENV' 'Screens' ([ordered]@{
+        screens = Get-ScreenData; dpi_scale = $script:Scale
+        native = $script:HasNative; native_how = $script:NativeHow; native_error = $script:NativeError })
+    Write-Log 'INFO' 'ENV' 'Files' ([ordered]@{
+        root = $script:Root; exe = $env:TIMER_EXE; script = $PSCommandPath
+        log = $script:LogFile; settings_exists = (Test-Path $script:Settings)
+        profiles_exists = (Test-Path $script:ProfileFile); backup_exists = (Test-Path $script:SettingsBak)
+        log_parts = @(Get-LogFiles).Count })
+}
+
+# ============================================================
 #  Languages. English is the base: a missing key falls back to it.
 # ============================================================
 $script:LangNames = [ordered]@{ en = 'English'; tr = 'Türkçe'; de = 'Deutsch (BETA)'; ru = 'Русский (BETA)'; zh = '简体中文 (BETA)' }
@@ -226,6 +505,7 @@ en = @{
     keys = "Keys: P = pause / resume, L = lap, Esc = cancel.`nMini: small window on top. Double-click it to come back."
     logRefresh = 'Refresh'; logClear = 'Clear log'; logOpen = 'Open in Notepad'
     logInfo = 'Newest first. Log size: {0} bytes'; logEmpty = 'The log is empty.'
+    lfAll = 'Everything'; lfNoDebug = 'Without details'; lfTimers = 'Timers only'; lfWarn = 'Problems only'
     abort = 'Cancel shutdown'; abortHelp = 'Stops a shutdown or restart that a timer started.'
     restore = 'Restore settings'; restoreHelp = 'Goes back to the settings you used before the last start.'
     folder = 'Open folder'; folderHelp = 'Opens the folder where Timer and its files are.'
@@ -291,7 +571,8 @@ en = @{
     updNoFile = 'The update file was not found in the release.'
     updBadHash = 'The downloaded file does not match the release (SHA-256). It was not installed.'
     hAppend = 'Add after the current command (;;)'
-    chkGame = 'Game mode: no message boxes in full-screen apps'
+    chkGame = 'Game mode: no message boxes in full-screen games'
+    gameTip = "Only real (exclusive) full screen counts.`nWindowed or borderless full screen does not."
     accent = 'Accent color:'
     acTeal = 'Teal'
     acBlue = 'Blue'
@@ -339,6 +620,7 @@ tr = @{
     keys = "Tuşlar: P = duraklat / devam, L = tur, Esc = iptal.`nMini: üstte duran küçük pencere. Geri dönmek için çift tıkla."
     logRefresh = 'Yenile'; logClear = 'Kaydı temizle'; logOpen = "Not Defteri'nde aç"
     logInfo = 'En yeni en üstte. Boyut: {0} bayt'; logEmpty = 'Kayıt boş.'
+    lfAll = 'Hepsi'; lfNoDebug = 'Ayrıntılar hariç'; lfTimers = 'Sadece sayaçlar'; lfWarn = 'Sadece sorunlar'
     abort = 'Kapanmayı iptal et'; abortHelp = 'Bir zamanlayıcının başlattığı kapatma veya yeniden başlatmayı durdurur.'
     restore = 'Ayarları geri yükle'; restoreHelp = 'Son başlatmadan önceki ayarlara döner.'
     folder = 'Klasörü aç'; folderHelp = "Timer'ın ve dosyalarının bulunduğu klasörü açar."
@@ -404,7 +686,8 @@ tr = @{
     updNoFile = 'Güncelleme dosyası sürümde bulunamadı.'
     updBadHash = 'İndirilen dosya sürümle eşleşmiyor (SHA-256). Kurulmadı.'
     hAppend = 'Mevcut komutun sonuna ekle (;;)'
-    chkGame = 'Oyun modu: tam ekranda mesaj kutusu gösterme'
+    chkGame = 'Oyun modu: tam ekran oyunlarda mesaj kutusu gösterme'
+    gameTip = "Sadece gerçek (exclusive) tam ekran sayılır.`nPencereli veya kenarlıksız tam ekran sayılmaz."
     accent = 'Vurgu rengi:'
     acTeal = 'Turkuaz'
     acBlue = 'Mavi'
@@ -452,6 +735,7 @@ de = @{
     keys = "Tasten: P = Pause / Weiter, L = Runde, Esc = Abbrechen.`nMini: kleines Fenster im Vordergrund. Doppelklick zum Zurückkehren."
     logRefresh = 'Aktualisieren'; logClear = 'Protokoll leeren'; logOpen = 'Im Editor öffnen'
     logInfo = 'Neueste zuerst. Größe: {0} Bytes'; logEmpty = 'Das Protokoll ist leer.'
+    lfAll = 'Alles'; lfNoDebug = 'Ohne Details'; lfTimers = 'Nur Timer'; lfWarn = 'Nur Probleme'
     abort = 'Herunterfahren abbrechen'; abortHelp = 'Stoppt ein Herunterfahren oder Neustarten, das ein Timer gestartet hat.'
     restore = 'Einstellungen zurück'; restoreHelp = 'Stellt die Einstellungen vor dem letzten Start wieder her.'
     folder = 'Ordner öffnen'; folderHelp = 'Öffnet den Ordner mit Timer und seinen Dateien.'
@@ -517,7 +801,8 @@ de = @{
     updNoFile = 'Die Update-Datei wurde im Release nicht gefunden.'
     updBadHash = 'Die heruntergeladene Datei passt nicht zum Release (SHA-256). Sie wurde nicht installiert.'
     hAppend = 'An den aktuellen Befehl anhängen (;;)'
-    chkGame = 'Spielmodus: keine Meldungen in Vollbild-Apps'
+    chkGame = 'Spielmodus: keine Meldungen in Vollbild-Spielen'
+    gameTip = "Nur echtes (exklusives) Vollbild zählt.`nFenster- oder randloses Vollbild zählt nicht."
     accent = 'Akzentfarbe:'
     acTeal = 'Petrol'
     acBlue = 'Blau'
@@ -565,6 +850,7 @@ ru = @{
     keys = "Клавиши: P = пауза / продолжить, L = круг, Esc = отмена.`nМини: маленькое окно поверх всех. Двойной щелчок — назад."
     logRefresh = 'Обновить'; logClear = 'Очистить журнал'; logOpen = 'Открыть в Блокноте'
     logInfo = 'Новые сверху. Размер: {0} байт'; logEmpty = 'Журнал пуст.'
+    lfAll = 'Всё'; lfNoDebug = 'Без подробностей'; lfTimers = 'Только таймеры'; lfWarn = 'Только проблемы'
     abort = 'Отменить выключение'; abortHelp = 'Останавливает выключение или перезагрузку, запущенные таймером.'
     restore = 'Вернуть настройки'; restoreHelp = 'Возвращает настройки, которые были до последнего запуска.'
     folder = 'Открыть папку'; folderHelp = 'Открывает папку с Timer и его файлами.'
@@ -630,7 +916,8 @@ ru = @{
     updNoFile = 'Файл обновления не найден в релизе.'
     updBadHash = 'Загруженный файл не совпадает с релизом (SHA-256). Он не установлен.'
     hAppend = 'Добавить после текущей команды (;;)'
-    chkGame = 'Игровой режим: без окон сообщений в полноэкранных приложениях'
+    chkGame = 'Игровой режим: без окон сообщений в полноэкранных играх'
+    gameTip = "Учитывается только настоящий (эксклюзивный) полноэкранный режим.`nОконный или безрамочный полноэкранный режим не учитывается."
     accent = 'Цвет акцента:'
     acTeal = 'Бирюзовый'
     acBlue = 'Синий'
@@ -678,6 +965,7 @@ zh = @{
     keys = "按键：P = 暂停 / 继续，L = 计圈，Esc = 取消。`n迷你：置顶的小窗口。双击返回。"
     logRefresh = '刷新'; logClear = '清除日志'; logOpen = '用记事本打开'
     logInfo = '最新的在上面。大小：{0} 字节'; logEmpty = '日志为空。'
+    lfAll = '全部'; lfNoDebug = '不含详细信息'; lfTimers = '仅计时'; lfWarn = '仅问题'
     abort = '取消关机'; abortHelp = '停止计时器启动的关机或重启。'
     restore = '恢复设置'; restoreHelp = '恢复到上次开始之前的设置。'
     folder = '打开文件夹'; folderHelp = '打开 Timer 及其文件所在的文件夹。'
@@ -743,7 +1031,8 @@ zh = @{
     updNoFile = '在发布中找不到更新文件。'
     updBadHash = '下载的文件与发布版本不符（SHA-256），未安装。'
     hAppend = '添加到当前命令之后（;;）'
-    chkGame = '游戏模式：全屏应用中不显示消息框'
+    chkGame = '游戏模式：全屏游戏中不显示消息框'
+    gameTip = "只计算真正的（独占）全屏。`n窗口化或无边框全屏不算。"
     accent = '强调色：'
     acTeal = '青色'
     acBlue = '蓝色'
@@ -816,12 +1105,6 @@ function TF([string]$Key) {
     return ((T $Key) -f $args)
 }
 
-function Write-TimerLog([string]$Message) {
-    $line = '[{0}] {1}' -f (Get-Date -Format 'dd.MM.yyyy HH:mm:ss'), $Message
-    try { [IO.File]::AppendAllText($script:LogFile, $line + "`r`n", [System.Text.Encoding]::UTF8) } catch { }
-    if ($tabs -and $tabs.SelectedTab -eq $tabLog) { Update-LogView }
-}
-
 # ---------- alarm melody (made here, no sound file needed) ----------
 function New-AlarmSound {
     if ($script:Alarm) { return }
@@ -853,14 +1136,23 @@ function New-AlarmSound {
         $ms.Position = 0
         $script:Alarm = New-Object System.Media.SoundPlayer($ms)
         $script:Alarm.Load()
-    } catch { $script:Alarm = $null }
+        Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ samples = $samples.Count; bytes = $ms.Length })
+    } catch {
+        $script:Alarm = $null
+        Write-Log 'WARN' 'UI' 'Alarm melody could not be made, the Windows sound is used' (Get-ErrorData $_)
+    }
 }
 
 function Play-Alarm {
-    if (-not $chkSound.Checked) { return }
+    if (-not $chkSound.Checked) { Write-Log 'DEBUG' 'UI' 'Alarm off (sound unchecked)'; return }
     New-AlarmSound
-    if ($script:Alarm) { try { $script:Alarm.Play() } catch { } }
-    else { [System.Media.SystemSounds]::Exclamation.Play() }
+    if ($script:Alarm) {
+        try { $script:Alarm.Play(); Write-Log 'DEBUG' 'UI' 'Alarm played' }
+        catch { Write-Log 'WARN' 'UI' 'Alarm could not play' (Get-ErrorData $_) }
+    } else {
+        [System.Media.SystemSounds]::Exclamation.Play()
+        Write-Log 'DEBUG' 'UI' 'Windows sound played instead of the melody'
+    }
 }
 
 function Format-Seconds([int]$Seconds) {
@@ -887,6 +1179,7 @@ function Format-Duration([double]$Seconds) {
 }
 
 function Show-Balloon([string]$Text) {
+    Write-Log 'INFO' 'UI' 'Tray notification shown' ([ordered]@{ text = $Text })
     $tray.BalloonTipTitle = 'Timer'
     $tray.BalloonTipText  = $Text
     $tray.ShowBalloonTip(5000)
@@ -901,20 +1194,29 @@ function Show-Info([string]$Text) {
     [void][System.Windows.Forms.MessageBox]::Show($Text, 'Timer')
 }
 
-function Test-GameMode {
-    # Game mode is on and a full-screen game or video is running
-    if (-not $chkGame.Checked -or -not $script:HasNative) { return $false }
-    try { return [TimerApp.Native]::IsFullscreen() } catch { return $false }
+function Test-GameMode([string]$Why = '') {
+    # Game mode is on and a game runs in real (exclusive) full screen.
+    # Windowed / borderless full screen does not count.
+    if (-not $chkGame.Checked) { Write-Log 'DEBUG' 'GAME' 'Game mode is off' ([ordered]@{ why = $Why }); return $false }
+    if (-not $script:HasNative) { Write-Log 'WARN' 'GAME' 'Game mode needs the Windows helpers, which are not loaded' ([ordered]@{ why = $Why }); return $false }
+    $on = $false; $info = ''
+    try { $on = [TimerApp.Native]::IsFullscreen() } catch { Write-Log 'WARN' 'GAME' 'Full-screen check failed' (Get-ErrorData $_) }
+    try { $info = [TimerApp.Native]::ScreenInfo() } catch { }
+    Write-Log 'INFO' 'GAME' $(if ($on) { 'Real full screen found: game mode active' } else { 'No real full screen: normal behaviour' }) `
+        ('why={0} active={1} {2}' -f (Format-LogValue $Why), $(if ($on) { 'true' } else { 'false' }), $info)
+    return $on
 }
 
 function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     # A small window on top of everything. It does not stop the timer.
     # In game mode during a full-screen app: no message box, the mini timer shows instead.
-    if (Test-GameMode) {
+    if (Test-GameMode 'message box') {
+        Write-Log 'INFO' 'UI' 'Message box replaced by the mini timer (game mode)' ([ordered]@{ title = $Title; text = $Text })
         $lblStatus.Text = $Text
         if (-not $mini.Visible) { Show-Mini -NoActivate }
         return
     }
+    Write-Log 'INFO' 'UI' 'Message box shown' ([ordered]@{ title = $Title; text = $Text })
     $p = New-Object System.Windows.Forms.Form
     $p.Text = $Title
     $p.TopMost = $true
@@ -946,18 +1248,34 @@ function Split-Commands([string]$Command) {
 }
 
 function Invoke-TimerCommand([string]$Command) {
-    if ([string]::IsNullOrWhiteSpace($Command)) { return }
+    if ([string]::IsNullOrWhiteSpace($Command)) { Write-Log 'DEBUG' 'CMD' 'No command to run'; return }
     $external = @()
-    foreach ($part in (Split-Commands $Command)) {
-        if ($part -match '^MSG:\s*(.*)$') { Show-Popup $Matches[1] 'Timer' }
-        elseif ($part -ne 'LOOP') { $external += $part }
+    $parts = Split-Commands $Command
+    $n = 0
+    foreach ($part in $parts) {
+        $n++
+        if ($part -match '^MSG:\s*(.*)$') {
+            Write-Log 'INFO' 'CMD' 'Part is a message' ([ordered]@{ part = $n; of = $parts.Count; text = $Matches[1] })
+            Show-Popup $Matches[1] 'Timer'
+        } elseif ($part -eq 'LOOP') {
+            Write-Log 'DEBUG' 'CMD' 'Part is LOOP (the timer starts again)' ([ordered]@{ part = $n; of = $parts.Count })
+        } else {
+            Write-Log 'INFO' 'CMD' 'Part is a Windows command' ([ordered]@{ part = $n; of = $parts.Count; command = $part })
+            $external += $part
+        }
     }
     if ($external.Count -eq 0) { return }
     # The other commands run in order, in one hidden window.
     # /s /c "..." keeps the quotes inside the commands as they are
     $joined = $external -join ' & '
-    Start-Process cmd.exe -ArgumentList "/s /c `"$joined`"" `
-        -WorkingDirectory $script:Root -WindowStyle Minimized
+    $argLine = "/s /c `"$joined`""
+    try {
+        $proc = Start-Process cmd.exe -ArgumentList $argLine -WorkingDirectory $script:Root -WindowStyle Minimized -PassThru
+        Write-Log 'INFO' 'CMD' 'Commands started' ([ordered]@{ cmd_pid = $proc.Id; count = $external.Count; cmd_args = $argLine; folder = $script:Root })
+    } catch {
+        $d = Get-ErrorData $_; $d.cmd_args = $argLine
+        Write-Log 'ERROR' 'CMD' 'Commands could not start' $d
+    }
 }
 
 function S([double]$Value) {
@@ -1106,13 +1424,17 @@ function Set-Language([string]$Code) {
     $lblLast7.Text = T 'sLast7'
 
     $btnLogRefresh.Text = T 'logRefresh'; $btnLogClear.Text = T 'logClear'; $btnLogOpen.Text = T 'logOpen'
+    $lf = $cmbLogFilter.SelectedIndex
+    $cmbLogFilter.Items.Clear()
+    [void]$cmbLogFilter.Items.AddRange(@((T 'lfAll'), (T 'lfNoDebug'), (T 'lfTimers'), (T 'lfWarn')))
+    $cmbLogFilter.SelectedIndex = $(if ($lf -ge 0) { $lf } else { 1 })
 
     $btnAbort.Text = T 'abort';     $script:ToolHelp[0].Text = T 'abortHelp'
     $btnRestore.Text = T 'restore'; $script:ToolHelp[1].Text = T 'restoreHelp'
     $btnFolder.Text = T 'folder';   $script:ToolHelp[2].Text = T 'folderHelp'
     $btnDelete.Text = T 'del';      $script:ToolHelp[3].Text = T 'delHelp'
     Update-InstallRow
-    $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'
+    $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'; $tips.SetToolTip($chkGame, (T 'gameTip'))
     $ai = $cmbAccent.SelectedIndex
     $cmbAccent.Items.Clear()
     foreach ($a in $script:Accents) { [void]$cmbAccent.Items.Add((T $a.Key)) }
@@ -1165,7 +1487,11 @@ function Save-Profiles {
     $arr = @($script:Profiles | Sort-Object name)
     try {
         ConvertTo-Json -InputObject $arr -Depth 3 | Set-Content -Path $script:ProfileFile -Encoding UTF8
-    } catch { Show-Info $_.Exception.Message }
+        Write-Log 'DEBUG' 'PROFILE' 'Profiles saved' ([ordered]@{ count = $arr.Count; names = ($arr | ForEach-Object { $_.name }) })
+    } catch {
+        Write-Log 'ERROR' 'PROFILE' 'Profiles could not be saved' (Get-ErrorData $_)
+        Show-Info $_.Exception.Message
+    }
 }
 
 function Import-Profiles {
@@ -1174,7 +1500,8 @@ function Import-Profiles {
         try {
             $data = Get-Content -Path $script:ProfileFile -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($p in @($data)) { if ($p.name) { [void]$script:Profiles.Add($p) } }
-        } catch { }
+            Write-Log 'INFO' 'PROFILE' 'Profiles loaded' ([ordered]@{ count = $script:Profiles.Count; names = ($script:Profiles | ForEach-Object { $_.name }) })
+        } catch { Write-Log 'ERROR' 'PROFILE' 'profiles.json could not be read' (Get-ErrorData $_) }
         return
     }
     # First start: bring over profiles from the batch version
@@ -1186,7 +1513,9 @@ function Import-Profiles {
             [void]$script:Profiles.Add($p)
         }
     }
+    if ($script:Profiles.Count -gt 0) { Write-Log 'INFO' 'PROFILE' 'Profiles imported from the batch version' ([ordered]@{ count = $script:Profiles.Count }) }
     if ($script:Profiles.Count -eq 0) {
+        Write-Log 'INFO' 'PROFILE' 'Example profiles created (first start)'
         [void]$script:Profiles.Add([pscustomobject]@{ name = 'Shutdown PC in 1 hour'; mode = 'COUNTDOWN'; seconds = 3600; clock = ''; process = ''; command = 'shutdown /s /t 60'; sound = $true; beep = $true; tray = $true })
         [void]$script:Profiles.Add([pscustomobject]@{ name = 'Bedtime shutdown'; mode = 'CLOCK'; seconds = 0; clock = '01:00'; process = ''; command = 'shutdown /s /t 120'; sound = $true; beep = $true; tray = $true })
         [void]$script:Profiles.Add([pscustomobject]@{ name = 'Study reminder 45m'; mode = 'COUNTDOWN'; seconds = 2700; clock = ''; process = ''; command = 'MSG: Study time is over. Take a break.'; sound = $true; beep = $true; tray = $false })
@@ -1245,6 +1574,7 @@ function Use-Profile($P) {
     $chkBeep.Checked = [bool]$P.beep
     $chkTray.Checked = [bool]$P.tray
     $lblStatus.Text  = TF 'profLoaded' $P.name
+    Write-Log 'INFO' 'PROFILE' 'Profile loaded' ([ordered]@{ name = $P.name; mode = $P.mode; seconds = $P.seconds; clock = $P.clock; process = $P.process; command = $P.command })
 }
 
 function Save-CurrentAsProfile {
@@ -1268,6 +1598,7 @@ function Save-CurrentAsProfile {
         command = $cmbCommand.Text.Trim()
         sound = $chkSound.Checked; beep = $chkBeep.Checked; tray = $chkTray.Checked
     })
+    Write-Log 'INFO' 'PROFILE' 'Profile saved' ([ordered]@{ name = $name; replaced = [bool]$old; mode = $mode; command = $cmbCommand.Text.Trim() })
     Save-Profiles
     Update-ProfileList $name
     $lblStatus.Text = TF 'profSaved' $name
@@ -1279,6 +1610,7 @@ function Remove-SelectedProfile {
     if (-not (Ask-YesNo (TF 'deleteProfQ' $name) 'Warning')) { return }
     $p = Find-Profile $name
     if ($p) { $script:Profiles.Remove($p) }
+    Write-Log 'INFO' 'PROFILE' 'Profile deleted' ([ordered]@{ name = $name })
     Save-Profiles
     Update-ProfileList
 }
@@ -1315,20 +1647,59 @@ function Get-SettingsObject {
     }
 }
 
+function ConvertTo-FlatSettings($o) {
+    # Settings as simple text values, to see what changed
+    $flat = [ordered]@{}
+    foreach ($k in $o.Keys) {
+        $v = $o[$k]
+        if ($v -is [System.Collections.IDictionary]) { $flat[$k] = '{0},{1}' -f $v.x, $v.y }
+        else { $flat[$k] = Format-LogValue $v }
+    }
+    return $flat
+}
+
+function Write-SettingsChanges($Flat) {
+    if ($null -eq $script:LastSaved) { return }
+    foreach ($k in $Flat.Keys) {
+        $old = $script:LastSaved[$k]
+        if ($old -ne $Flat[$k]) {
+            # Window and mini positions change often, they are details
+            $level = $(if ($k -eq 'window' -or $k -eq 'mini') { 'DEBUG' } else { 'INFO' })
+            Write-Log $level 'SETTINGS' "Changed: $k" ('key={0} old={1} new={2}' -f $k, $old, $Flat[$k])
+        }
+    }
+}
+
 function Save-Settings([switch]$Backup) {
     try {
-        $json = Get-SettingsObject | ConvertTo-Json
+        $obj = Get-SettingsObject
+        $flat = ConvertTo-FlatSettings $obj
+        Write-SettingsChanges $flat
+        $script:LastSaved = $flat
+        $json = $obj | ConvertTo-Json
         if ($Backup -and (Test-Path $script:Settings)) {
             $old = Get-Content -Path $script:Settings -Raw -Encoding UTF8
-            if ($old.Trim() -ne $json.Trim()) { Copy-Item $script:Settings $script:SettingsBak -Force }
+            if ($old.Trim() -ne $json.Trim()) {
+                Copy-Item $script:Settings $script:SettingsBak -Force
+                Write-Log 'DEBUG' 'SETTINGS' 'Backup made (timer.json.bak)'
+            }
         }
         Set-Content -Path $script:Settings -Value $json -Encoding UTF8
-    } catch { }
+    } catch { Write-Log 'ERROR' 'SETTINGS' 'Settings could not be saved' (Get-ErrorData $_) }
 }
 
 function Read-SettingsFile([string]$Path) {
-    if (-not (Test-Path $Path)) { return $null }
-    try { return (Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
+    if (-not (Test-Path $Path)) { Write-Log 'INFO' 'SETTINGS' 'No settings file' ([ordered]@{ file = $Path }); return $null }
+    try {
+        $o = Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        Write-Log 'INFO' 'SETTINGS' 'Settings file read' ([ordered]@{ file = $Path; bytes = (Get-Item -LiteralPath $Path).Length })
+        Write-Log 'DEBUG' 'SETTINGS' 'Settings file content' ([ordered]@{ json = ($o | ConvertTo-Json -Compress) })
+        return $o
+    } catch {
+        $d = Get-ErrorData $_; $d.file = $Path
+        Write-Log 'ERROR' 'SETTINGS' 'Settings file is broken and was not used' $d
+        return $null
+    }
 }
 
 function Use-Settings($o) {
@@ -1358,7 +1729,10 @@ function Use-Settings($o) {
         if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 2) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
         }
-    } catch { }
+    } catch {
+        $script:Loading = $false
+        Write-Log 'ERROR' 'SETTINGS' 'Some settings could not be used' (Get-ErrorData $_)
+    }
 }
 
 function Request-Save {
@@ -1372,6 +1746,7 @@ function Restore-Settings {
     if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
     if (-not (Test-Path $script:SettingsBak)) { Show-Info (T 'noBackup'); return }
     if (-not (Ask-YesNo (T 'restoreQ'))) { return }
+    Write-Log 'INFO' 'TOOLS' 'Previous settings restored from timer.json.bak'
     Use-Settings (Read-SettingsFile $script:SettingsBak)
     Save-Settings
     $tabs.SelectedTab = $tabTimer
@@ -1490,6 +1865,7 @@ function Show-CmdHelper {
         }
         if ($err) { Show-Info $err; continue }
         if ($chkAppend.Checked -and $chkAppend.Enabled -and $cmd -ne 'LOOP') { $cmd = $cmbCommand.Text.Trim() + ' ;; ' + $cmd }
+        Write-Log 'INFO' 'TOOLS' 'Command helper filled in a command' ([ordered]@{ command = $cmd; appended = ($chkAppend.Checked -and $chkAppend.Enabled) })
         $cmbCommand.Text = $cmd
         $f.Dispose()
         return
@@ -1548,7 +1924,9 @@ function Set-Running([bool]$Running) {
 
 function Start-Phase([int]$Seconds, [string]$Label) {
     $script:Total    = $Seconds
-    $script:EndTime  = (Get-Date).AddSeconds($Seconds)
+    $script:PhaseStart = Get-Date
+    $script:EndTime  = $script:PhaseStart.AddSeconds($Seconds)
+    Write-Log 'DEBUG' 'TIMER' 'Phase started' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; phase = $script:Phase; seconds = $Seconds; ends = $script:EndTime; label = $Label })
     $script:State    = 'running'
     $lblStatus.Text  = $Label
     Set-Running $true
@@ -1570,15 +1948,32 @@ function Get-StartSeconds {
     return Get-CountdownSeconds
 }
 
+function Get-StartData([string]$Mode) {
+    # Everything about a timer that starts, for the log
+    $cmd = $cmbCommand.Text.Trim()
+    $parts = Split-Commands $cmd
+    return [ordered]@{
+        run = $script:RunId; mode = $Mode
+        profile = $(if ($cmbProfile.SelectedIndex -gt 0) { [string]$cmbProfile.SelectedItem } else { '' })
+        command = $cmd; parts = $parts.Count; loop = ($parts -contains 'LOOP')
+        sound = $chkSound.Checked; red_last10 = $chkBeep.Checked; tray = $chkTray.Checked; popup = $chkPopup.Checked
+        game_mode = $chkGame.Checked }
+}
+
 function Start-Timer {
     $mode = Get-Mode
+    $script:RunId++
+    $script:LoopCount = 0
+    Write-Log 'DEBUG' 'TIMER' 'Start pressed' ([ordered]@{ run = $script:RunId; mode = $mode })
     switch ($mode) {
         'POMODORO' {
             Save-Settings -Backup
             $script:RunMode = $mode
             $script:Phase = 'work'; $script:Round = 1; $script:Done = 0
+            $d = Get-StartData $mode
+            $d.work_min = [int]$nudWork.Value; $d.break_min = [int]$nudBreak.Value; $d.long_min = [int]$nudLong.Value; $d.rounds = [int]$nudRounds.Value
             Write-TimerLog ('POMODORO start: {0}/{1}/{2} min, rounds: {3}' -f `
-                $nudWork.Value, $nudBreak.Value, $nudLong.Value, $nudRounds.Value)
+                $nudWork.Value, $nudBreak.Value, $nudLong.Value, $nudRounds.Value) $d
             Start-Phase ([int]$nudWork.Value * 60) (Get-PomodoroLabel 'pomoWork')
         }
         'STOPWATCH' {
@@ -1593,15 +1988,16 @@ function Start-Timer {
             $lblLapHint.Visible = $true
             $script:State = 'running'
             $lblStatus.Text = T 'swRunning'
-            Write-TimerLog 'STOPWATCH start'
+            Write-TimerLog 'STOPWATCH start' ([ordered]@{ started = $script:SwStart })
             Set-Running $true
             Set-TaskbarProgress 0 0 1
         }
         'PROCESS' {
             $name = $cmbProc.Text.Trim()
             if ($name -match '\.exe$') { $name = $name.Substring(0, $name.Length - 4) }
-            if (-not $name) { Show-Info (T 'procEnter'); return }
-            if ((Get-WatchedProcess $name).Count -eq 0) { Show-Info (TF 'procNotRunning' $name); return }
+            if (-not $name) { Write-Log 'INFO' 'TIMER' 'Not started: no program name'; Show-Info (T 'procEnter'); return }
+            $found = Get-WatchedProcess $name
+            if ($found.Count -eq 0) { Write-Log 'INFO' 'TIMER' 'Not started: program is not running' ([ordered]@{ name = $name }); Show-Info (TF 'procNotRunning' $name); return }
             Save-Settings -Backup
             $script:RunMode = $mode
             $script:ProcName = $name
@@ -1609,13 +2005,17 @@ function Start-Timer {
             $script:ProcCheck = Get-Date
             $script:State = 'running'
             $lblStatus.Text = TF 'procWaiting' $name
-            Write-TimerLog ('START  PROCESS {0}, command: {1}' -f $name, $cmbCommand.Text)
+            $d = Get-StartData $mode
+            $d.process = $name; $d.pids = ($found | ForEach-Object { $_.Id })
+            $paths = @(); foreach ($fp in $found) { try { if ($fp.Path) { $paths += $fp.Path } } catch { } }
+            $d.paths = ($paths | Select-Object -Unique)
+            Write-TimerLog ('START  PROCESS {0}, command: {1}' -f $name, $cmbCommand.Text) $d
             Set-Running $true
             Set-TaskbarProgress 1 0 1
         }
         default {
             $secs = Get-StartSeconds
-            if ($secs -le 0) { Show-Info (T 'needTime'); return }
+            if ($secs -le 0) { Write-Log 'INFO' 'TIMER' 'Not started: no time set' ([ordered]@{ mode = $mode }); Show-Info (T 'needTime'); return }
             Save-Settings -Backup
             $script:RunMode = $mode
             $script:Phase = 'normal'
@@ -1623,7 +2023,10 @@ function Start-Timer {
             $script:ClockText = $dtClock.Value.ToString('HH:mm')
             if ($mode -eq 'CLOCK') { $label = TF 'untilLabel' $script:ClockText }
             if ($cmbProfile.SelectedIndex -gt 0) { $label = [string]$cmbProfile.SelectedItem + ' - ' + $label }
-            Write-TimerLog ('START  {0} {1} s, command: {2}' -f $mode, $secs, $cmbCommand.Text)
+            $d = Get-StartData $mode
+            $d.seconds = $secs; $d.ends = (Get-Date).AddSeconds($secs)
+            if ($mode -eq 'CLOCK') { $d.clock = $script:ClockText }
+            Write-TimerLog ('START  {0} {1} s, command: {2}' -f $mode, $secs, $cmbCommand.Text) $d
             Start-Phase $secs $label
         }
     }
@@ -1636,9 +2039,11 @@ function Switch-Pause {
             $script:SwAccum = $script:SwAccum + ((Get-Date) - $script:SwStart)
             $script:State = 'paused'
             Set-TimeText (Format-Span $script:SwAccum) $script:Pal.Pause
+            Write-TimerLog 'PAUSE  STOPWATCH' ([ordered]@{ elapsed_s = $script:SwAccum })
         } else {
             $script:SwStart = Get-Date
             $script:State = 'running'
+            Write-TimerLog 'RESUME STOPWATCH' ([ordered]@{ elapsed_s = $script:SwAccum })
         }
         Update-Buttons
         return
@@ -1651,9 +2056,11 @@ function Switch-Pause {
         $lblStatus.Text = (T 'paused') + ' - ' + $lblStatus.Text
         $form.Text = 'Timer (' + (T 'paused') + ')'
         Set-TaskbarProgress 8 ($script:Total - $script:Left.TotalSeconds) $script:Total
+        Write-TimerLog ('PAUSE  {0}' -f $script:RunMode) ([ordered]@{ phase = $script:Phase; left_s = $script:Left; total_s = $script:Total })
     } elseif ($script:State -eq 'paused') {
         $script:EndTime = (Get-Date).Add($script:Left)
         $script:State = 'running'
+        Write-TimerLog ('RESUME {0}' -f $script:RunMode) ([ordered]@{ phase = $script:Phase; left_s = $script:Left; ends = $script:EndTime })
         $prefix = (T 'paused') + ' - '
         if ($lblStatus.Text.StartsWith($prefix)) { $lblStatus.Text = $lblStatus.Text.Substring($prefix.Length) }
         Update-Display
@@ -1673,6 +2080,7 @@ function Add-Lap {
     $split = $now - $script:LapLast
     $script:LapLast = $now
     $lstLaps.Items.Insert(0, (TF 'lapItem' $script:LapCount (Format-Span $now) (Format-Span $split)))
+    Write-TimerLog ('LAP    {0}' -f $script:LapCount) ([ordered]@{ total_s = $now; lap_s = $split })
     $lblLapHint.Visible = $false
     $lstLaps.Visible = $true
 }
@@ -1682,16 +2090,20 @@ function Stop-Timer {
     if ($script:RunMode -eq 'STOPWATCH') {
         $el = Get-StopwatchElapsed
         $script:State = 'idle'
-        Write-TimerLog ('SWATCH {0}' -f [int]$el.TotalSeconds)
+        Write-TimerLog ('SWATCH {0}' -f [int]$el.TotalSeconds) ([ordered]@{ elapsed_s = $el; laps = $script:LapCount })
         Set-TimeText (Format-Span $el) $script:Pal.Accent
         $lblStatus.Text = TF 'swStopped' (Format-Span $el)
         Set-Running $false
         return
     }
-    if (-not (Ask-YesNo (T 'cancelQ'))) { return }
+    if (-not (Ask-YesNo (T 'cancelQ'))) { Write-Log 'DEBUG' 'TIMER' 'Cancel asked, user said no' ([ordered]@{ run = $script:RunId }); return }
+    $left = $(if ($script:State -eq 'paused') { $script:Left } else { $script:EndTime - (Get-Date) })
     $script:State = 'idle'
-    if ($script:RunMode -eq 'POMODORO') { Write-TimerLog "POMODORO cancelled after $($script:Done) work rounds" }
-    Write-TimerLog 'CANCEL'
+    if ($script:RunMode -eq 'POMODORO') { Write-TimerLog "POMODORO cancelled after $($script:Done) work rounds" ([ordered]@{ phase = $script:Phase; round = $script:Round }) }
+    $cd = [ordered]@{ mode = $script:RunMode; reason = 'user' }
+    if ($script:RunMode -eq 'PROCESS') { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
+    else { $cd.left_s = $left; $cd.total_s = $script:Total; $cd.loops = $script:LoopCount }
+    Write-TimerLog 'CANCEL' $cd
     $lblStatus.Text = T 'cancelled'
     Set-TimeText '00:00' $script:Pal.Accent
     Set-Running $false
@@ -1712,14 +2124,18 @@ function Complete-Command {
         default   { $text = $(if ($runs) { T 'endTimeCmd' } else { T 'endTimeNo' }) }
     }
     if ($loop) { $text = T 'endLoop' }
+    Write-Log 'DEBUG' 'TIMER' 'Timer end' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; parts = $parts.Count; message = $isMsg; windows_commands = $runs; loop = $loop; popup = $chkPopup.Checked; text = $text })
     Play-Alarm
     if ($chkPopup.Checked -and -not $isMsg) { Show-Popup $text 'Timer' }
     elseif (-not $chkPopup.Checked) { Show-Balloon $text }
-    if ($cmd) { Write-TimerLog "RUN    $cmd" }
+    if ($cmd) { Write-TimerLog "RUN    $cmd" ([ordered]@{ parts = $parts.Count; loop = $loop }) }
     if ($loop) {
         $label = $lblStatus.Text
         Invoke-TimerCommand $cmd
-        Start-Phase (Get-StartSeconds) $label
+        $script:LoopCount++
+        $next = Get-StartSeconds
+        Write-TimerLog ('LOOP   {0} {1}' -f $script:RunMode, $next) ([ordered]@{ loop = $script:LoopCount; next_s = $next })
+        Start-Phase $next $label
         return
     }
     Invoke-TimerCommand $cmd
@@ -1727,24 +2143,28 @@ function Complete-Command {
     Set-Running $false
     if (-not $form.Visible -and -not ($mini -and $mini.Visible)) {
         # In game mode the mini timer shows instead, without leaving the game
-        if (Test-GameMode) { Show-Mini -NoActivate } else { Show-MainWindow }
+        if (Test-GameMode 'timer finished, window hidden') { Show-Mini -NoActivate } else { Show-MainWindow }
     }
 }
 
 function Complete-Phase {
     $script:State = 'idle'
+    $now = Get-Date
+    $timing = [ordered]@{ planned_s = $script:Total; actual_s = ($now - $script:PhaseStart); late_ms = [int]($now - $script:EndTime).TotalMilliseconds }
     if ($script:RunMode -ne 'POMODORO') {
-        Write-TimerLog ('DONE   {0} {1}' -f $script:RunMode, $script:Total)
+        $timing.loops = $script:LoopCount
+        Write-TimerLog ('DONE   {0} {1}' -f $script:RunMode, $script:Total) $timing
         Set-TimeText '00:00' $script:Pal.Accent
         Complete-Command
         return
     }
     if ($script:Phase -eq 'work') {
         $script:Done++
-        Write-TimerLog ('POMO   WORK {0}' -f $script:Total)
+        $timing.round = $script:Round; $timing.done = $script:Done
+        Write-TimerLog ('POMO   WORK {0}' -f $script:Total) $timing
         $rounds = [int]$nudRounds.Value
         if ($rounds -gt 0 -and $script:Done -ge $rounds) {
-            Write-TimerLog "POMODORO finished: $($script:Done) work rounds"
+            Write-TimerLog "POMODORO finished: $($script:Done) work rounds" ([ordered]@{ rounds = $rounds })
             Play-Alarm
             Show-Popup (TF 'pomoFinished' $script:Done) 'Pomodoro'
             $lblStatus.Text = TF 'pomoFinished' $script:Done
@@ -1753,6 +2173,7 @@ function Complete-Phase {
             return
         }
         $script:Phase = 'break'
+        Write-TimerLog ('PHASE  {0}' -f $(if ($script:Done % 4 -eq 0) { 'LONG BREAK' } else { 'BREAK' })) ([ordered]@{ after_work_rounds = $script:Done })
         if ($script:Done % 4 -eq 0) {
             Play-Alarm; Show-Popup (T 'pomoLongMsg') 'Pomodoro'
             Start-Phase ([int]$nudLong.Value * 60) (Get-PomodoroLabel 'pomoLong')
@@ -1761,6 +2182,8 @@ function Complete-Phase {
             Start-Phase ([int]$nudBreak.Value * 60) (Get-PomodoroLabel 'pomoBreak')
         }
     } else {
+        $timing.round = $script:Round
+        Write-TimerLog ('PHASE  BREAK END {0}' -f $script:Total) $timing
         $script:Phase = 'work'
         $script:Round++
         Play-Alarm; Show-Popup (T 'breakOver') 'Pomodoro'
@@ -1791,7 +2214,7 @@ function Update-Display {
             $script:ProcCheck = Get-Date
             if ((Get-WatchedProcess $script:ProcName).Count -eq 0) {
                 $script:State = 'idle'
-                Write-TimerLog ('PROC   {0} {1}' -f $script:ProcName, [int]$el.TotalSeconds)
+                Write-TimerLog ('PROC   {0} {1}' -f $script:ProcName, [int]$el.TotalSeconds) ([ordered]@{ waited_s = $el; process = $script:ProcName })
                 Complete-Command
             }
         }
@@ -1816,6 +2239,7 @@ function Update-Display {
 }
 
 function Show-MainWindow {
+    Write-Log 'DEBUG' 'UI' 'Main window shown' ([ordered]@{ was_visible = $form.Visible; mini_visible = ($mini -and $mini.Visible) })
     if ($mini -and $mini.Visible) { $mini.Hide() }
     $form.Show()
     $form.WindowState = 'Normal'
@@ -1841,7 +2265,10 @@ function Set-MiniStyle {
         $wa = [System.Windows.Forms.Screen]::FromControl($mini).WorkingArea
         $x = [Math]::Max($wa.Left, [Math]::Min($mini.Left, $wa.Right - $mini.Width))
         $y = [Math]::Max($wa.Top, [Math]::Min($mini.Top, $wa.Bottom - $mini.Height))
-        if ($x -ne $mini.Left -or $y -ne $mini.Top) { $mini.Location = New-Object System.Drawing.Point($x, $y); $script:MiniPos = $mini.Location }
+        if ($x -ne $mini.Left -or $y -ne $mini.Top) {
+            Write-Log 'DEBUG' 'MINI' 'Mini timer moved back onto the screen' ([ordered]@{ from = "$($mini.Left),$($mini.Top)"; to = "$x,$y" })
+            $mini.Location = New-Object System.Drawing.Point($x, $y); $script:MiniPos = $mini.Location
+        }
     }
     if ($script:HasNative -and $mini.IsHandleCreated) {
         try { [TimerApp.Native]::ClickThrough($mini.Handle, $chkClickThrough.Checked) } catch { }
@@ -1874,20 +2301,28 @@ function Show-Mini([switch]$NoActivate) {
     }
     $mini.TopMost = $true
     Set-MiniStyle
+    Write-Log 'INFO' 'MINI' 'Mini timer shown' ([ordered]@{
+        no_activate = [bool]$NoActivate; pos = "$($mini.Left),$($mini.Top)"; size = "$($mini.Width)x$($mini.Height)"
+        size_index = $cmbMiniSize.SelectedIndex; opacity = $mini.Opacity; click_through = $chkClickThrough.Checked
+        moved_to_primary = (-not $onScreen) })
 }
 
 # ============================================================
 #  Statistics
 # ============================================================
 function Get-LogEntries {
+    # Timer results from timer.history.log and all log parts (old and new line format)
     $list = New-Object System.Collections.ArrayList
-    if (-not (Test-Path $script:LogFile)) { return $list }
-    $inv = [System.Globalization.CultureInfo]::InvariantCulture
-    foreach ($line in (Get-Content -Path $script:LogFile -Encoding UTF8)) {
-        if ($line -notmatch '^\[(\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d)\] (\S+)\s*(.*)$') { continue }
-        $d = [DateTime]::MinValue
-        if (-not [DateTime]::TryParseExact($Matches[1], 'dd.MM.yyyy HH:mm:ss', $inv, 'None', [ref]$d)) { continue }
-        [void]$list.Add([pscustomobject]@{ Date = $d; Kind = $Matches[2]; Rest = $Matches[3] })
+    $files = @()
+    if (Test-Path -LiteralPath $script:HistoryFile) { $files += $script:HistoryFile }
+    $files += @(Get-LogFiles)
+    foreach ($f in $files) {
+        try {
+            foreach ($line in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
+                $e = Get-StatEntry $line
+                if ($e) { [void]$list.Add($e) }
+            }
+        } catch { Write-Log 'WARN' 'STATS' 'Could not read a log file' ([ordered]@{ file = $f; error = $_.Exception.Message }) }
     }
     return $list
 }
@@ -1903,9 +2338,10 @@ function Update-Stats {
     $days = @{}
     for ($i = 0; $i -lt 7; $i++) { $days[$now.Date.AddDays(-$i)] = 0 }
 
-    foreach ($e in (Get-LogEntries)) {
-        $sec = 0
-        if ($e.Rest -match '(\d+)\s*$') { $sec = [int]$Matches[1] }
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $entries = Get-LogEntries
+    foreach ($e in $entries) {
+        $sec = $e.Seconds
         $inPeriod = $e.Date -ge $from
         switch ($e.Kind) {
             'DONE'   { if ($inPeriod) { $timers++; $timerSec += $sec } }
@@ -1920,6 +2356,9 @@ function Update-Stats {
         }
     }
 
+    Write-Log 'DEBUG' 'STATS' 'Statistics updated' ([ordered]@{
+        period = $cmbPeriod.SelectedIndex; from = $from; entries = $entries.Count; timers = $timers; timer_s = $timerSec
+        pomodoros = $pomo; focus_s = $focus; stopwatch_s = $sw; cancelled = $cancel; ms = $watch.ElapsedMilliseconds })
     $valTimers.Text = [string]$timers
     $valTimerTime.Text = Format-Duration $timerSec
     $valPomo.Text = [string]$pomo
@@ -1947,39 +2386,76 @@ function Update-Stats {
 # ============================================================
 function Stop-ScheduledShutdown {
     $p = Start-Process shutdown.exe -ArgumentList '/a' -WindowStyle Hidden -Wait -PassThru
+    Write-Log 'INFO' 'TOOLS' 'shutdown /a run' ([ordered]@{ exit_code = $p.ExitCode; cancelled = ($p.ExitCode -eq 0) })
     if ($p.ExitCode -eq 0) {
-        Write-TimerLog 'SHUTDOWN cancelled'
+        Write-Log 'INFO' 'TOOLS' 'SHUTDOWN cancelled'
         Show-Info (T 'shutCancelled')
     } else {
         Show-Info (T 'noShutdown')
     }
 }
 
+function Import-RecentLog {
+    # The Log tab shows the last lines of the log file, then every new line
+    $script:LogRecent.Clear()
+    if (-not (Test-Path -LiteralPath $script:LogFile)) { return }
+    try {
+        $all = [IO.File]::ReadAllLines($script:LogFile, [Text.Encoding]::UTF8)
+        $from = [Math]::Max(0, $all.Count - 2000)
+        for ($i = $from; $i -lt $all.Count; $i++) { $script:LogRecent.Add($all[$i]) }
+    } catch { }
+}
+
+function Test-LogFilter([string]$Line, [int]$Filter) {
+    # 0 all, 1 no DEBUG, 2 timers only, 3 warnings and errors
+    if ($Filter -le 0) { return $true }
+    $new = $Line.Length -gt 40 -and $Line[5] -eq '-'
+    if (-not $new) { return ($Filter -ne 3) }          # old lines are timer lines
+    $level = $Line.Substring(26, 5).Trim()
+    switch ($Filter) {
+        1 { return ($level -ne 'DEBUG') }
+        2 { return ($Line.Length -gt 44 -and $Line.Substring(38, 8).Trim() -eq 'TIMER') }
+        3 { return ($level -eq 'WARN' -or $level -eq 'ERROR') }
+    }
+    return $true
+}
+
 function Update-LogView {
-    if (Test-Path $script:LogFile) {
-        $lines = @(Get-Content -Path $script:LogFile -Encoding UTF8 -Tail 500)
-        [array]::Reverse($lines)
-        $txtLog.Text = ($lines -join "`r`n")
-        $lblLogInfo.Text = TF 'logInfo' (Get-Item $script:LogFile).Length
+    $script:LogDirty = $false
+    $script:LogViewAt = Get-Date
+    $filter = [Math]::Max(0, $cmbLogFilter.SelectedIndex)
+    $out = New-Object System.Collections.Generic.List[string]
+    for ($i = $script:LogRecent.Count - 1; $i -ge 0 -and $out.Count -lt 1500; $i--) {
+        $l = $script:LogRecent[$i]
+        if (Test-LogFilter $l $filter) { $out.Add($l) }
+    }
+    $txtLog.Text = ($out -join "`r`n")
+    if (Test-Path -LiteralPath $script:LogFile) {
+        $lblLogInfo.Text = TF 'logInfo' (Get-Item -LiteralPath $script:LogFile).Length
     } else {
-        $txtLog.Text = ''
         $lblLogInfo.Text = T 'logEmpty'
     }
 }
 
 function Clear-TimerLog {
-    if (-not (Test-Path $script:LogFile)) { return }
+    $files = @(Get-LogFiles)
+    if (Test-Path -LiteralPath $script:HistoryFile) { $files += $script:HistoryFile }
+    if ($files.Count -eq 0) { return }
     if (-not (Ask-YesNo (T 'clearLogQ') 'Warning')) { return }
-    Remove-Item -LiteralPath $script:LogFile -ErrorAction SilentlyContinue
+    foreach ($f in $files) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    $script:LogRecent.Clear()
+    Write-Log 'INFO' 'LOG' 'Log cleared by the user' ([ordered]@{ files = $files.Count })
     Update-LogView
 }
 
 function Remove-Timer {
     if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
     if (-not (Ask-YesNo (TF 'deleteQ' $script:Root) 'Warning')) { return }
+    Write-Log 'INFO' 'TOOLS' 'Deleting Timer and its files' ([ordered]@{ folder = $script:Root; installed = (Test-Installed) })
     $files = @(
         'Timer.exe', 'Timer.ps1', 'Timer.bat', 'TimerGUI.ps1', 'TimerGUI.bat',
         'timer.json', 'timer.json.bak', 'profiles.json', 'timer.log',
+        'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log',
         'timermenu.bat', 'configuration.bat', 'cmdhelper.bat', 'engine.bat',
         'profiles.bat', 'pomodoro.bat', 'info.bat', 'credits.bat', 'clear_credits.bat',
         'updateinf.bat', 'deletimer.bat', 'config.bat', 'config.backup', 'cmdhelperconfig.bat',
@@ -1997,6 +2473,7 @@ function Remove-Timer {
     }
     [void][System.Windows.Forms.MessageBox]::Show((T 'deleted'), 'Timer')
     $script:Deleted = $true
+    $script:ExitReason = 'Timer deleted'
     $form.Close()
 }
 
@@ -2006,7 +2483,7 @@ function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock
     $ps = [PowerShell]::Create()
     [void]$ps.AddScript($Work.ToString())
     foreach ($a in $Arguments) { [void]$ps.AddArgument($a) }
-    $job = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone }
+    $job = @{ PS = $ps; Handle = $ps.BeginInvoke(); OnDone = $OnDone; Started = Get-Date }
     $t = New-Object System.Windows.Forms.Timer
     $t.Interval = 200
     $t.Tag = $job
@@ -2023,6 +2500,7 @@ function Start-Background([scriptblock]$Work, [object[]]$Arguments, [scriptblock
             elseif ($out.Count -gt 0) { $result = $out[$out.Count - 1] }
         } catch { $err = $_.Exception.Message }
         $j.PS.Dispose()
+        $script:BackgroundMs = [int]((Get-Date) - $j.Started).TotalMilliseconds
         & $j.OnDone $result $err
     })
     $t.Start()
@@ -2058,28 +2536,43 @@ function Get-FileSha256([string]$Path) {
 
 function Test-Update([switch]$Manual) {
     # Asks GitHub for the newest release in the background and offers to install it
-    if ($script:UpdateBusy) { return }
+    if ($script:UpdateBusy) { Write-Log 'DEBUG' 'UPDATE' 'Check skipped: one is already running'; return }
     $script:UpdateBusy = $true
     $script:UpdateManual = [bool]$Manual
     if ($Manual) { $btnUpdate.Enabled = $false }
-    Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases/latest", $null, 8000) {
+    $url = "https://api.github.com/repos/$($script:Repo)/releases/latest"
+    Write-Log 'INFO' 'UPDATE' 'Checking for updates' ([ordered]@{ manual = [bool]$Manual; url = $url; current = $script:Version; timeout_ms = 8000 })
+    Start-Background $script:WebWork @($url, $null, 8000) {
         param($json, $err)
         $script:UpdateBusy = $false
         $btnUpdate.Enabled = $true
         $manual = $script:UpdateManual
         if ($err -or -not $json) {
+            Write-Log 'WARN' 'UPDATE' 'Update check failed' ([ordered]@{ error = $err; ms = $script:BackgroundMs })
             if ($manual) { Show-Info (TF 'updFailed' $err) }
             return
         }
-        try { $rel = $json | ConvertFrom-Json } catch { if ($manual) { Show-Info (TF 'updFailed' $_.Exception.Message) }; return }
+        try { $rel = $json | ConvertFrom-Json } catch {
+            Write-Log 'WARN' 'UPDATE' 'GitHub answer could not be read' ([ordered]@{ error = $_.Exception.Message; bytes = $json.Length })
+            if ($manual) { Show-Info (TF 'updFailed' $_.Exception.Message) }; return
+        }
         $tag = ([string]$rel.tag_name).TrimStart('v', 'V')
         $newVer = $null
-        if (-not [Version]::TryParse($tag, [ref]$newVer)) { return }
-        if ($newVer -le [Version]$script:Version) {
+        $assets = @($rel.assets | ForEach-Object { '{0}({1})' -f $_.name, $_.size })
+        Write-Log 'INFO' 'UPDATE' 'Newest release found' ([ordered]@{ tag = [string]$rel.tag_name; published = [string]$rel.published_at; assets = $assets; ms = $script:BackgroundMs })
+        if (-not [Version]::TryParse($tag, [ref]$newVer)) { Write-Log 'WARN' 'UPDATE' 'Release tag is not a version' ([ordered]@{ tag = $tag }); return }
+        $same = $false
+        if ($newVer -eq [Version]$script:Version) {
+            # Same version number, but the file on GitHub may be newer (a fixed build of this version)
+            $same = Test-NewBuild $rel
+        }
+        if ($newVer -lt [Version]$script:Version -or ($newVer -eq [Version]$script:Version -and -not $same)) {
+            Write-Log 'INFO' 'UPDATE' 'Timer is up to date' ([ordered]@{ current = $script:Version; newest = $tag })
             if ($manual) { Show-Info (TF 'updLatest' $script:Version) }
             return
         }
         if ($script:State -ne 'idle') {
+            Write-Log 'INFO' 'UPDATE' 'Update found, but a timer is running' ([ordered]@{ newest = $tag; state = $script:State })
             if ($manual) { Show-Info (T 'stopFirst') }
             return
         }
@@ -2089,9 +2582,28 @@ function Test-Update([switch]$Manual) {
         if ($i -ge 0) { $notes = $notes.Substring($i) }
         $notes = ($notes -replace '(?m)^#+\s*', '') -replace '\*\*', ''
         if ($notes.Length -gt 700) { $notes = $notes.Substring(0, 700) + '...' }
-        if (-not (Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim()))) { return }
+        $yes = Ask-YesNo (TF 'updAvailable' $tag $script:Version $notes.Trim())
+        Write-Log 'INFO' 'UPDATE' 'Update offered' ([ordered]@{ newest = $tag; same_version_new_build = $same; accepted = $yes })
+        if (-not $yes) { return }
         Install-Update $rel $tag
     }
+}
+
+function Test-NewBuild($Rel) {
+    # True when the release file for this version is not the same as the file running now
+    $isExe = [bool]$env:TIMER_EXE
+    $want = $(if ($isExe) { 'Timer.exe' } else { 'Timer.ps1' })
+    $mine = $(if ($isExe) { $env:TIMER_EXE } else { $PSCommandPath })
+    foreach ($a in @($Rel.assets)) {
+        if ($a.name -ne $want -or [string]$a.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { continue }
+        $remote = $Matches[1].ToLower()
+        try {
+            $local = Get-FileSha256 $mine
+            Write-Log 'DEBUG' 'UPDATE' 'Same version: comparing files' ([ordered]@{ file = $mine; local_sha256 = $local; release_sha256 = $remote })
+            return ($local -ne $remote)
+        } catch { Write-Log 'WARN' 'UPDATE' 'Own file could not be read' (Get-ErrorData $_); return $false }
+    }
+    return $false
 }
 
 function Install-Update($Rel, [string]$Tag) {
@@ -2100,12 +2612,16 @@ function Install-Update($Rel, [string]$Tag) {
     $asset = $null
     foreach ($a in @($Rel.assets)) { if ($a.name -eq $want) { $asset = $a } }
     # The file must be on the release, with GitHub's SHA-256 digest to check it
-    if (-not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { Show-Info (T 'updNoFile'); return }
+    if (-not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') {
+        Write-Log 'ERROR' 'UPDATE' 'Release has no usable file' ([ordered]@{ wanted = $want; found = [bool]$asset; digest = $(if ($asset) { [string]$asset.digest } else { '' }) })
+        Show-Info (T 'updNoFile'); return
+    }
     $expected = $Matches[1].ToLower()
     $target = $(if ($isExe) { $env:TIMER_EXE } else { Join-Path $script:Root 'Timer.ps1' })
     $new = $target + '.new'
 
     $script:UpdateInfo = @{ IsExe = $isExe; Target = $target; New = $new; Expected = $expected; Tag = $Tag }
+    Write-Log 'INFO' 'UPDATE' 'Downloading' ([ordered]@{ tag = $Tag; file = $want; bytes = $asset.size; url = [string]$asset.browser_download_url; to = $new; sha256 = $expected; timeout_ms = 30000 })
     $lblStatus.Text = TF 'updDownloading' $Tag
     $form.Cursor = 'WaitCursor'
     $btnUpdate.Enabled = $false
@@ -2118,6 +2634,7 @@ function Install-Update($Rel, [string]$Tag) {
             if ($err) { throw $err }
             # A broken or half-downloaded file is never used
             $actual = Get-FileSha256 $u.New
+            Write-Log 'INFO' 'UPDATE' 'Download finished' ([ordered]@{ bytes = (Get-Item -LiteralPath $u.New).Length; ms = $script:BackgroundMs; sha256 = $actual; matches = ($actual -eq $u.Expected) })
             if ($actual -ne $u.Expected) { throw (T 'updBadHash') }
             if ($u.IsExe) {
                 # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
@@ -2136,20 +2653,24 @@ function Install-Update($Rel, [string]$Tag) {
                     'del "%~f0"')
                 [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
                 Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
+                Write-Log 'INFO' 'UPDATE' 'Swap script started; Timer.exe is replaced after Timer closes' ([ordered]@{ script = $cmdFile; target = $u.Target })
             } else {
                 Move-Item -LiteralPath $u.New -Destination $u.Target -Force
+                Write-Log 'INFO' 'UPDATE' 'Timer.ps1 replaced' ([ordered]@{ target = $u.Target })
                 $bat = Join-Path $script:Root 'Timer.bat'
                 if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
                 else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$($u.Target)`"" }
             }
         } catch {
+            Write-Log 'ERROR' 'UPDATE' 'Update failed' (Get-ErrorData $_)
             Remove-Item -LiteralPath $u.New -Force -ErrorAction SilentlyContinue
             $lblStatus.Text = T 'ready'
             Show-Info (TF 'updFailed' $_.Exception.Message)
             return
         }
-        Write-TimerLog "UPDATE to $($u.Tag)"
+        Write-Log 'INFO' 'UPDATE' "UPDATE to $($u.Tag)" ([ordered]@{ from = $script:Version; to = $u.Tag; exe = $u.IsExe })
         Save-Settings
+        $script:ExitReason = "update to $($u.Tag)"
         $script:Deleted = $true   # close without questions
         $form.Close()
     }
@@ -2197,17 +2718,26 @@ function Install-Timer([bool]$Desktop) {
     $dir = $script:InstallDir
     if (-not (Test-Path $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $dst = Join-Path $dir 'Timer.exe'
-    if ($env:TIMER_EXE -ine $dst -and (Get-OtherTimers $dst)) { throw (T 'closeTimerFirst') }
-    if ($env:TIMER_EXE -ine $dst) { Copy-Item -LiteralPath $env:TIMER_EXE -Destination $dst -Force }
+    Write-Log 'INFO' 'INSTALL' 'Installing' ([ordered]@{ from = $env:TIMER_EXE; to = $dst; desktop_shortcut = $Desktop })
+    if ($env:TIMER_EXE -ine $dst -and (Get-OtherTimers $dst)) {
+        Write-Log 'WARN' 'INSTALL' 'Installed Timer is open, install stopped' ([ordered]@{ pids = ((Get-OtherTimers $dst) | ForEach-Object { $_.Id }) })
+        throw (T 'closeTimerFirst')
+    }
+    if ($env:TIMER_EXE -ine $dst) { Copy-Item -LiteralPath $env:TIMER_EXE -Destination $dst -Force; Write-Log 'DEBUG' 'INSTALL' 'Timer.exe copied' }
     # Bring settings, profiles and log along, if the new folder has none yet
-    foreach ($f in 'timer.json', 'profiles.json', 'timer.log') {
+    foreach ($f in 'timer.json', 'profiles.json', 'timer.log', 'timer.log.1', 'timer.log.2', 'timer.log.3', 'timer.history.log') {
         $from = Join-Path $script:Root $f
         $to = Join-Path $dir $f
-        if ((Test-Path $from) -and -not (Test-Path $to) -and ($from -ine $to)) { Copy-Item -LiteralPath $from -Destination $to }
+        if ((Test-Path $from) -and -not (Test-Path $to) -and ($from -ine $to)) {
+            Copy-Item -LiteralPath $from -Destination $to
+            Write-Log 'DEBUG' 'INSTALL' 'Data file copied' ([ordered]@{ file = $f })
+        }
     }
-    New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Timer.lnk') $dst
+    $startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Timer.lnk'
+    New-Shortcut $startLnk $dst
     if ($Desktop) { New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') $dst }
     Set-UninstallInfo $dst
+    Write-Log 'INFO' 'INSTALL' 'Installed' ([ordered]@{ exe = $dst; start_menu = $startLnk; desktop_shortcut = $Desktop; uninstall_key = $script:UninstallKey })
     return $dst
 }
 
@@ -2244,20 +2774,24 @@ function Show-Setup {
     $f.Controls.AddRange(@($l, $c, $ok, $no))
     $f.AcceptButton = $ok; $f.CancelButton = $no
     Set-ControlTheme $f
-    if ($f.ShowDialog() -ne 'OK') { return }
+    Write-Log 'INFO' 'INSTALL' 'Setup window opened'
+    if ($f.ShowDialog() -ne 'OK') { Write-Log 'INFO' 'INSTALL' 'Setup cancelled by the user'; return }
     try {
         $exe = Install-Timer $c.Checked
         Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
         [void][System.Windows.Forms.MessageBox]::Show((T 'setupDone'), (T 'setupTitle'))
     } catch {
+        Write-Log 'ERROR' 'INSTALL' 'Setup failed' (Get-ErrorData $_)
         [void][System.Windows.Forms.MessageBox]::Show((TF 'setupFailed' $_.Exception.Message), (T 'setupTitle'))
     }
 }
 
 function Invoke-Uninstall {
     # Started by Windows "Apps" > Uninstall (Timer.exe /uninstall)
-    if (Get-OtherTimers $env:TIMER_EXE) { Show-Info (T 'closeTimerFirst'); return }
-    if (-not (Ask-YesNo (T 'uninstallQ') 'Warning')) { return }
+    Write-Log 'INFO' 'INSTALL' 'Uninstall started' ([ordered]@{ exe = $env:TIMER_EXE })
+    if (Get-OtherTimers $env:TIMER_EXE) { Write-Log 'WARN' 'INSTALL' 'Uninstall stopped: Timer is open'; Show-Info (T 'closeTimerFirst'); return }
+    if (-not (Ask-YesNo (T 'uninstallQ') 'Warning')) { Write-Log 'INFO' 'INSTALL' 'Uninstall cancelled by the user'; return }
+    Write-Log 'INFO' 'INSTALL' 'Uninstalled (shortcuts and Windows apps entry removed, folder removed after closing)'
     Remove-InstallInfo
     $dir = Split-Path -Parent $env:TIMER_EXE
     if ($dir.TrimEnd('\') -ieq $script:InstallDir.TrimEnd('\')) {
@@ -2275,9 +2809,13 @@ function Install-FromSettings {
         Save-Settings
         $exe = Install-Timer $true
         Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+        $script:ExitReason = 'installed, continuing in the installed copy'
         $script:Deleted = $true   # close this copy without questions; the installed one is open now
         $form.Close()
-    } catch { Show-Info (TF 'setupFailed' $_.Exception.Message) }
+    } catch {
+        Write-Log 'ERROR' 'INSTALL' 'Install from Settings failed' (Get-ErrorData $_)
+        Show-Info (TF 'setupFailed' $_.Exception.Message)
+    }
 }
 
 function Update-InstallRow {
@@ -2307,14 +2845,14 @@ function Remove-OldFiles {
     if ($found.Count -eq 0 -and -not $hasDir) { return }
     $list = ($found | ForEach-Object { '  ' + $_ }) -join "`n"
     if ($hasDir) { $list += "`n  profiles\" }
-    if (-not (Ask-YesNo (TF 'oldFilesQ' $list))) { return }
+    if (-not (Ask-YesNo (TF 'oldFilesQ' $list))) { Write-Log 'INFO' 'APP' 'Old batch files kept (user said no)' ([ordered]@{ files = $found }); return }
     foreach ($f in $found) {
         Remove-Item -LiteralPath (Join-Path $script:Root $f) -Force -ErrorAction SilentlyContinue
     }
     if ($hasDir -and (Test-Path $script:ProfileFile)) {
         Remove-Item -LiteralPath (Join-Path $script:Root 'profiles') -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-TimerLog 'Old batch files deleted'
+    Write-Log 'INFO' 'APP' 'Old batch files deleted' ([ordered]@{ files = $found; profiles_folder = $hasDir })
 }
 
 # ============================================================
@@ -2483,14 +3021,17 @@ $lblStatsNote = New-Control System.Windows.Forms.Label 10 486 455 34 ''
 $tabStats.Controls.AddRange(@($lblLast7, $pnlChart, $lblStatsNote))
 
 # ---------- Log tab ----------
-$lblLogInfo = New-Control System.Windows.Forms.Label 10 10 455 20 ''
+$lblLogInfo = New-Control System.Windows.Forms.Label 10 10 265 20 ''
+$lblLogInfo.AutoEllipsis = $true
+$cmbLogFilter = New-Control System.Windows.Forms.ComboBox 280 6 185 24 $null
+$cmbLogFilter.DropDownStyle = 'DropDownList'
 $txtLog = New-Control System.Windows.Forms.TextBox 10 34 455 470 ''
 $txtLog.Multiline = $true; $txtLog.ReadOnly = $true; $txtLog.ScrollBars = 'Both'; $txtLog.WordWrap = $false
 $txtLog.Font = New-Object System.Drawing.Font('Consolas', 9)
 $btnLogRefresh = New-Control System.Windows.Forms.Button 10 514 110 30 ''
 $btnLogClear   = New-Control System.Windows.Forms.Button 130 514 120 30 ''
 $btnLogOpen    = New-Control System.Windows.Forms.Button 260 514 160 30 ''
-$tabLog.Controls.AddRange(@($lblLogInfo, $txtLog, $btnLogRefresh, $btnLogClear, $btnLogOpen))
+$tabLog.Controls.AddRange(@($lblLogInfo, $cmbLogFilter, $txtLog, $btnLogRefresh, $btnLogClear, $btnLogOpen))
 
 # ---------- Tools tab ----------
 $script:ToolHelp = @()
@@ -2560,6 +3101,10 @@ function Update-About {
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
 WHAT'S NEW IN 5.3
+- Added a much more detailed log for finding problems
+- Added a filter to the Log tab
+- Added updating to a fixed build of the same version
+- Removed windowed full screen from game mode
 - Fixed game mode turning on when no game is open, which hid the message box and opened the mini timer
 
 WHAT'S NEW IN 5.2
@@ -2668,7 +3213,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3 to 5.1 were made by Claude
+Versions 2.3 to 5.3 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to
@@ -2812,16 +3357,18 @@ $pnlChart.Add_Paint({
     $bar.Dispose(); $txt.Dispose(); $pen.Dispose()
 })
 
-$btnLogRefresh.Add_Click({ Update-LogView })
+$btnLogRefresh.Add_Click({ Import-RecentLog; Update-LogView })
+$cmbLogFilter.Add_SelectedIndexChanged({ if (-not $script:Loading) { Update-LogView } })
 $btnLogClear.Add_Click({ Clear-TimerLog })
 $btnLogOpen.Add_Click({
+    Write-Log 'DEBUG' 'UI' 'Log opened in Notepad'
     if (Test-Path $script:LogFile) { Start-Process notepad.exe -ArgumentList "`"$($script:LogFile)`"" }
     else { Show-Info (T 'logEmpty') }
 })
 
 $btnAbort.Add_Click({ Stop-ScheduledShutdown })
 $btnRestore.Add_Click({ Restore-Settings })
-$btnFolder.Add_Click({ Start-Process explorer.exe -ArgumentList "`"$($script:Root)`"" })
+$btnFolder.Add_Click({ Write-Log 'DEBUG' 'UI' 'Folder opened' ([ordered]@{ folder = $script:Root }); Start-Process explorer.exe -ArgumentList "`"$($script:Root)`"" })
 $btnDelete.Add_Click({ Remove-Timer })
 $btnInstall.Add_Click({ Install-FromSettings })
 $cmbAccent.Add_SelectedIndexChanged({
@@ -2865,6 +3412,7 @@ $chkDark.Add_CheckedChanged({
 })
 
 $tabs.Add_SelectedIndexChanged({
+    Write-Log 'DEBUG' 'UI' 'Tab opened' ([ordered]@{ tab = $tabs.SelectedIndex })
     if ($tabs.SelectedTab -eq $tabLog) { Update-LogView }
     if ($tabs.SelectedTab -eq $tabStats) { Update-Stats }
     if ($tabs.SelectedTab -eq $tabAbout) { Update-About }
@@ -2875,12 +3423,32 @@ $form.Add_KeyDown({
     param($s, $e)
     if ($cmbCommand.Focused -or $cmbProc.Focused -or $tabs.SelectedTab -ne $tabTimer) { return }
     if ($script:State -eq 'idle') { return }
+    if ($e.KeyCode -match '^(P|L|Escape)$') { Write-Log 'DEBUG' 'UI' 'Key pressed' ([ordered]@{ key = [string]$e.KeyCode }) }
     if ($e.KeyCode -eq 'P') { Switch-Pause; $e.Handled = $true; $e.SuppressKeyPress = $true }
     elseif ($e.KeyCode -eq 'L') { Add-Lap; $e.Handled = $true; $e.SuppressKeyPress = $true }
     elseif ($e.KeyCode -eq 'Escape') { Stop-Timer; $e.Handled = $true }
 })
 
-$ticker.Add_Tick({ Update-Display })
+$script:TickLast = Get-Date
+$script:TickWatch = [Diagnostics.Stopwatch]::StartNew()
+$script:TickCount = 0
+$script:LogViewAt = Get-Date
+$ticker.Add_Tick({
+    $now = Get-Date
+    $wall = ($now - $script:TickLast).TotalMilliseconds
+    $mono = $script:TickWatch.Elapsed.TotalMilliseconds
+    $script:TickWatch.Restart()
+    $script:TickLast = $now
+    # A long gap: the PC slept, the window was busy, or the clock was changed
+    if ($wall -gt 3000 -or $mono -gt 3000) {
+        Write-Log 'WARN' 'APP' 'Long pause between ticks (sleep, freeze or clock change)' ([ordered]@{
+            wall_ms = [int]$wall; monotonic_ms = [int]$mono; clock_jump_ms = [int]($wall - $mono); state = $script:State; mode = $script:RunMode })
+    }
+    Update-Display
+    $script:TickCount++
+    if ($script:TickCount % 10 -eq 0) { Write-PSErrors }
+    if ($script:LogDirty -and $form.Visible -and $tabs.SelectedTab -eq $tabLog -and ($now - $script:LogViewAt).TotalMilliseconds -ge 700) { Update-LogView }
+})
 
 # Mini window: drag to move, double-click to go back
 $miniTime.Add_MouseDown({
@@ -2895,6 +3463,7 @@ $miniTime.Add_MouseMove({
     }
 })
 $miniTime.Add_MouseUp({
+    if ($script:Drag) { Write-Log 'DEBUG' 'MINI' 'Mini timer moved' ([ordered]@{ pos = "$($mini.Left),$($mini.Top)" }) }
     $script:Drag = $null
     $script:MiniPos = $mini.Location
     Request-Save
@@ -2909,25 +3478,35 @@ $menuShow.Add_Click({ Show-MainWindow })
 $menuMini.Add_Click({ Show-Mini })
 $menuPause.Add_Click({ Switch-Pause })
 $menuCancel.Add_Click({ Stop-Timer })
-$menuExit.Add_Click({ $form.Close() })
+$menuExit.Add_Click({ $script:ExitReason = 'tray menu Exit'; $form.Close() })
 
 $form.Add_Move({ if ($form.WindowState -eq 'Normal' -and $form.Visible) { $script:WinPos = $form.Location; Request-Save } })
 $form.Add_Resize({
     if ($form.WindowState -eq 'Minimized' -and $chkTray.Checked) {
+        Write-Log 'INFO' 'UI' 'Minimized to the tray'
         $form.Hide()
         Show-Balloon (T 'trayBalloon')
     }
 })
 
+function Write-ExitLog([string]$CloseReason) {
+    Write-PSErrors
+    Write-Log 'INFO' 'APP' 'Timer closed' ([ordered]@{
+        reason = $(if ($script:ExitReason) { $script:ExitReason } else { 'window closed' }); close_reason = $CloseReason
+        ran_s = ((Get-Date) - $script:SessionStart); timers_started = $script:RunId; log_lines = $script:LogWrites
+        memory_mb = [Math]::Round([Diagnostics.Process]::GetCurrentProcess().WorkingSet64 / 1MB, 1) })
+}
+
 $form.Add_FormClosing({
     param($s, $e)
-    if ($script:Deleted) { $tray.Visible = $false; $tray.Dispose(); return }
+    if ($script:Deleted) { Write-ExitLog ([string]$e.CloseReason); $tray.Visible = $false; $tray.Dispose(); return }
     if ($script:State -ne 'idle' -and $script:RunMode -ne 'STOPWATCH') {
-        if (-not (Ask-YesNo (T 'runningClose') 'Warning')) { $e.Cancel = $true; return }
-        Write-TimerLog 'CANCEL (window closed)'
+        if (-not (Ask-YesNo (T 'runningClose') 'Warning')) { Write-Log 'DEBUG' 'APP' 'Close asked while a timer runs, user said no'; $e.Cancel = $true; return }
+        Write-TimerLog 'CANCEL (window closed)' ([ordered]@{ mode = $script:RunMode; reason = 'window closed'; close_reason = [string]$e.CloseReason })
     } elseif ($script:State -ne 'idle') {
-        Write-TimerLog ('SWATCH {0}' -f [int](Get-StopwatchElapsed).TotalSeconds)
+        Write-TimerLog ('SWATCH {0}' -f [int](Get-StopwatchElapsed).TotalSeconds) ([ordered]@{ elapsed_s = (Get-StopwatchElapsed); reason = 'window closed' })
     }
+    Write-ExitLog ([string]$e.CloseReason)
     Save-Settings
     $ticker.Stop()
     $tray.Visible = $false
@@ -2938,6 +3517,13 @@ $form.Add_FormClosing({
 # ============================================================
 #  Start
 # ============================================================
+# Errors in buttons and timers are written to the log instead of a crash window
+[System.Windows.Forms.Application]::add_ThreadException({
+    param($s, $e)
+    Write-Log 'ERROR' 'APP' 'Unexpected error in the window' (Get-ErrorData $e.Exception)
+})
+Import-RecentLog
+try { Write-SessionInfo } catch { Write-Log 'WARN' 'APP' 'Start information is not complete' (Get-ErrorData $_) }
 Import-Profiles
 # Note: not "$settings" - PowerShell names ignore case, and $script:Settings is the file path
 $saved = Read-SettingsFile $script:Settings
@@ -2957,12 +3543,17 @@ try {
 } catch { }
 if ($saved -and $null -ne $saved.dark) { $script:Dark = [bool]$saved.dark }
 if ($saved -and $null -ne $saved.accent) { $script:AccentIndex = [Math]::Max(0, [Math]::Min(5, [int]$saved.accent)) }
+Write-Log 'INFO' 'SETTINGS' 'Language and theme chosen' ([ordered]@{
+    lang = $langCode; windows_lang = $sys; saved_lang = $(if ($saved) { [string]$saved.lang } else { '' })
+    dark = $script:Dark; windows_light_theme = $light; accent = $script:AccentIndex })
 
 # TimerSetup.exe and "Uninstall" in Windows apps open only a small window, not the timer
 if ($env:TIMER_MODE -eq 'setup' -or $env:TIMER_MODE -eq 'uninstall') {
     $script:LangCode = $langCode
     Set-Palette
     if ($env:TIMER_MODE -eq 'setup') { Show-Setup } else { Invoke-Uninstall }
+    Write-PSErrors
+    Write-Log 'INFO' 'APP' 'Timer closed' ([ordered]@{ reason = "$($env:TIMER_MODE) window closed"; ran_s = ((Get-Date) - $script:SessionStart) })
     $tray.Visible = $false
     $tray.Dispose()
     exit
@@ -3004,23 +3595,36 @@ if ($saved) {
 # install it once, with shortcuts, and continue in the installed copy.
 $script:AutoInstall = $env:TIMER_EXE -and $saved -and -not (Test-Installed) -and
     -not (Test-Path (Join-Path $script:InstallDir 'Timer.exe'))
+Write-Log 'INFO' 'INSTALL' 'Install state' ([ordered]@{
+    installed = (Test-Installed); install_dir = $script:InstallDir; auto_install = [bool]$script:AutoInstall
+    installed_exe_exists = (Test-Path (Join-Path $script:InstallDir 'Timer.exe')) })
 
 Update-ModePanels
 Set-Theme
 $lblTime.ForeColor = $script:Pal.Accent
 $form.Add_Shown({
+    Write-Log 'INFO' 'UI' 'Window shown' ([ordered]@{
+        startup_ms = [int]((Get-Date) - [Diagnostics.Process]::GetCurrentProcess().StartTime).TotalMilliseconds
+        script_ms = [int]((Get-Date) - $script:SessionStart).TotalMilliseconds
+        pos = "$($form.Left),$($form.Top)"; size = "$($form.Width)x$($form.Height)"; profiles = $script:Profiles.Count })
     if ($script:AutoInstall) {
         try {
+            Write-Log 'INFO' 'INSTALL' 'Automatic install (updated from a copy that was not installed)'
             Save-Settings
             $exe = Install-Timer $true
             [void][System.Windows.Forms.MessageBox]::Show((T 'setupDone'), (T 'setupTitle'))
             Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+            $script:ExitReason = 'automatic install, continuing in the installed copy'
             $script:Deleted = $true   # close this copy; the installed one is open now
             $form.Close()
             return
-        } catch { Show-Info (TF 'setupFailed' $_.Exception.Message) }
+        } catch {
+            Write-Log 'ERROR' 'INSTALL' 'Automatic install failed' (Get-ErrorData $_)
+            Show-Info (TF 'setupFailed' $_.Exception.Message)
+        }
     }
     Remove-OldFiles; Save-Settings; New-AlarmSound
+    Write-PSErrors
 })
 # Check for updates 2 seconds after the window opens
 $updTimer = New-Object System.Windows.Forms.Timer

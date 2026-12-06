@@ -60,32 +60,42 @@ namespace TimerApp {
         static extern IntPtr MonitorFromWindow(IntPtr hwnd, int flags);
         [DllImport("user32.dll")]
         static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-        // True while a full-screen game, video or presentation is in front.
-        // Only the window in front counts: not Timer itself, not the desktop and not a normal
-        // maximized window. (State 2 "busy" alone also came on with no game open.)
+        // True only while a game runs in real (exclusive) full screen.
+        // Windowed / borderless full screen does not count (state 3 = Direct3D full screen).
         public static bool IsFullscreen() {
+            try { int s; if (SHQueryUserNotificationState(out s) == 0) return s == 3; } catch { }
+            return false;
+        }
+        // For the log: Windows notification state and the window in front.
+        // quns: 1 not present, 2 busy, 3 Direct3D full screen, 4 presentation, 5 accepts notifications, 6 quiet time, 7 app
+        public static string ScreenInfo() {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
             try {
-                int s;
-                if (SHQueryUserNotificationState(out s) == 0 && (s == 3 || s == 4)) return true;
+                int s = -1;
+                SHQueryUserNotificationState(out s);
+                sb.Append("quns=").Append(s);
                 IntPtr h = GetForegroundWindow();
-                if (h == IntPtr.Zero || h == GetShellWindow()) return false;
-                uint pid;
+                uint pid = 0;
                 GetWindowThreadProcessId(h, out pid);
-                if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
-                System.Text.StringBuilder cls = new System.Text.StringBuilder(64);
-                GetClassName(h, cls, 64);
-                string c = cls.ToString();
-                if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
-                if (IsZoomed(h) && (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) return false;
+                string name = "?";
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+                System.Text.StringBuilder cls = new System.Text.StringBuilder(128);
+                GetClassName(h, cls, 128);
+                sb.Append(" front=").Append(name).Append(" front_pid=").Append(pid);
+                sb.Append(" front_class=").Append(cls.ToString().Replace(" ", "_"));
                 RECT r;
-                if (!GetWindowRect(h, out r)) return false;
+                if (GetWindowRect(h, out r)) sb.Append(" front_rect=").Append(r.Left).Append(',').Append(r.Top).Append(',').Append(r.Right).Append(',').Append(r.Bottom);
                 MONITORINFO mi = new MONITORINFO();
                 mi.Size = Marshal.SizeOf(typeof(MONITORINFO));
-                if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return false;
-                return r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top &&
-                       r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
-            } catch { }
-            return false;
+                if (GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) {
+                    sb.Append(" monitor=").Append(mi.Monitor.Left).Append(',').Append(mi.Monitor.Top).Append(',').Append(mi.Monitor.Right).Append(',').Append(mi.Monitor.Bottom);
+                    bool covers = r.Left <= mi.Monitor.Left && r.Top <= mi.Monitor.Top && r.Right >= mi.Monitor.Right && r.Bottom >= mi.Monitor.Bottom;
+                    sb.Append(" covers_monitor=").Append(covers ? "true" : "false");
+                }
+                sb.Append(" zoomed=").Append(IsZoomed(h) ? "true" : "false");
+                sb.Append(" caption=").Append((GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000 ? "true" : "false");
+            } catch (Exception e) { sb.Append(" info_error=").Append(e.GetType().Name); }
+            return sb.ToString();
         }
         [DllImport("user32.dll")]
         static extern int GetWindowLong(IntPtr hwnd, int index);

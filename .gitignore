@@ -3,6 +3,8 @@ timer.json
 timer.json.bak
 profiles.json
 timer.log
+timer.log.*
+timer.history.log
 # Build output (Timer.exe is attached to each release)
 Timer.exe
 *.new

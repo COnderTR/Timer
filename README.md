@@ -52,6 +52,27 @@ On an unsupported version, Timer shows the required and the current versions and
 Settings, profiles and the log (`timer.json`, `profiles.json`, `timer.log`) are created
 next to the program and are not part of this repository.
 
+### Log format
+
+`timer.log` records everything Timer does, one line per event, so problems can be found:
+
+```
+[2026-12-06 23:07:12.345] INFO  #1a2b TIMER    DONE   COUNTDOWN 5 | run=3 planned_s=5 actual_s=5.012 late_ms=12
+```
+
+- Date and time with milliseconds.
+- Level: `DEBUG`, `INFO`, `WARN` or `ERROR`.
+- `#1a2b` is the id of one Timer window. Two open windows write to the same log.
+- Area: `APP`, `ENV`, `SETTINGS`, `PROFILE`, `TIMER`, `CMD`, `UI`, `GAME`, `MINI`, `STATS`, `TOOLS`, `UPDATE`, `INSTALL`, `LOG` or `PS`.
+- After ` | ` come the details as `key=value`.
+  - Values with spaces are in quotes, and a quote inside is written twice.
+  - Line breaks are written as `\n`.
+  - Numbers always use a dot.
+
+When the log is bigger than 1 MB, it moves to `timer.log.1`, and older parts move to `.2` and `.3`.
+Before the oldest part is removed, its timer results go to `timer.history.log`.
+Statistics read the timer results from all of these files.
+
 ### Building Timer.exe
 
 ```
