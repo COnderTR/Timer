@@ -32,7 +32,7 @@ function Invoke-Case([string]$Name, [string]$Tag, [bool]$NewOpens) {
     [IO.File]::WriteAllLines($file, [string[]](Get-UpdateScriptLines $target $new $Tag 999999), [Text.Encoding]::ASCII)
     Write-Host "---- $Name ($Tag)"
     $p = Start-Process cmd.exe -ArgumentList "/c `"$file`"" -WindowStyle Hidden -PassThru
-    if (-not $p.WaitForExit(150000)) { $p.Kill(); Test-True $false "$Name: script finished" }
+    if (-not $p.WaitForExit(150000)) { $p.Kill(); Test-True $false "$($Name): script finished" }
     Start-Sleep -Milliseconds 500
     return @{ Target = (Read-Text $target); Old = (Read-Text "$target.old"); Pending = (Test-Path $pending); Failed = (Read-Text $failed); Script = (Test-Path $file) }
 }
