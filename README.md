@@ -54,7 +54,3 @@ csc /target:winexe /win32icon:timer.ico /resource:Timer.ps1,Timer.ps1 /out:Timer
 ```
 
 (`csc` from .NET Framework 4, or `mcs` from Mono.)
-
-## Credits
-
-Made by Can. Versions 2.3, 3.0, 3.1, 4.0 and 4.1 were made by Claude (an AI by Anthropic), at my request.
