@@ -3373,34 +3373,12 @@ WHAT'S NEW IN 2.3
 - Fixed links and paths with spaces or quotes
 
 CREDITS
-Nah, actually I coded this myself.
-Ahah.
-
-YouTube: Quit
-Twitch: Quit
-
 Actual Name: Can
 
-After some bad memories using the internet
-I have since preferred not to share too
-many details about myself on the internet.
-
 I wrote this code when I was 13, in 2021.
-In 2026 I made Claude fix bugs and improve it,
-which is the whole 2.3 update.
+After that I made Claude do lots of imrpovements and made Claude add lots of features to the program.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
-
-Versions 2.3 to 6.2 were made by Claude
-(an AI by Anthropic) in December 2026, at my request.
-Claude fixed the bugs in 2.3, added all the new
-features in 3.0, moved the whole program to
-this PowerShell window, made the exe version in 3.1,
-added the new modes, themes and languages in 4.0,
-polished everything in 4.1,
-added automatic updates in 4.2,
-made them safer in 4.3, made Timer start faster in 4.4
-and added game mode, colors and a setup program in 5.0.
 "@ -replace "`r?`n", "`r`n")
 }
 
