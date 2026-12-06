@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 5.0 by CanOnder - PowerShell version
+#  Timer 5.1 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -93,6 +93,15 @@ namespace TimerApp {
             if (on) ex |= 0x20; else ex &= ~0x20;
             SetWindowLong(hwnd, -20, ex);
         }
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        // Shows a window on top without taking the keyboard focus (a game keeps running)
+        public static void ShowNoActivate(IntPtr hwnd) {
+            ShowWindow(hwnd, 4);                                        // SW_SHOWNOACTIVATE
+            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // topmost, no move/size/activate
+        }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }
@@ -134,7 +143,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '5.0'
+$script:Version     = '5.1'
 $script:VersionDate = '06/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -268,6 +277,8 @@ en = @{
     setupFailed = "Setup failed.`n`n{0}"
     uninstallQ = "Uninstall Timer?`n`nThe program, your settings, your profiles and the log will be deleted."
     uninstalled = 'Timer was uninstalled.'
+    closeTimerFirst = 'Timer is open. Close it first, then try again.'
+    cmdTip = "Several commands: put ;; between them.`nExample: MSG: Done ;; shutdown /s /t 60`nLOOP starts the timer again."
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -379,6 +390,8 @@ tr = @{
     setupFailed = "Kurulum başarısız oldu.`n`n{0}"
     uninstallQ = "Timer kaldırılsın mı?`n`nProgram, ayarların, profillerin ve kayıt silinecek."
     uninstalled = 'Timer kaldırıldı.'
+    closeTimerFirst = 'Timer açık. Önce onu kapat, sonra tekrar dene.'
+    cmdTip = "Birden fazla komut: aralarına ;; koy.`nÖrnek: MSG: Bitti ;; shutdown /s /t 60`nLOOP zamanlayıcıyı yeniden başlatır."
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -490,6 +503,8 @@ de = @{
     setupFailed = "Setup fehlgeschlagen.`n`n{0}"
     uninstallQ = "Timer deinstallieren?`n`nProgramm, Einstellungen, Profile und Protokoll werden gelöscht."
     uninstalled = 'Timer wurde deinstalliert.'
+    closeTimerFirst = 'Timer ist geöffnet. Schließe ihn zuerst und versuche es erneut.'
+    cmdTip = "Mehrere Befehle: ;; dazwischen setzen.`nBeispiel: MSG: Fertig ;; shutdown /s /t 60`nLOOP startet den Timer erneut."
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -601,6 +616,8 @@ ru = @{
     setupFailed = "Ошибка установки.`n`n{0}"
     uninstallQ = "Удалить Timer?`n`nПрограмма, настройки, профили и журнал будут удалены."
     uninstalled = 'Timer удалён.'
+    closeTimerFirst = 'Timer открыт. Сначала закройте его и попробуйте снова.'
+    cmdTip = "Несколько команд: ставьте между ними ;;.`nПример: MSG: Готово ;; shutdown /s /t 60`nLOOP запускает таймер заново."
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -712,6 +729,8 @@ zh = @{
     setupFailed = "安装失败。`n`n{0}"
     uninstallQ = "卸载 Timer？`n`n程序、设置、配置文件和日志都将被删除。"
     uninstalled = 'Timer 已卸载。'
+    closeTimerFirst = 'Timer 已打开。请先关闭它，然后重试。'
+    cmdTip = "多个命令：在它们之间加 ;;。`n示例：MSG: 完成 ;; shutdown /s /t 60`nLOOP 会重新开始计时。"
 }
 }
 
@@ -851,7 +870,7 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     # In game mode during a full-screen app: no message box, the mini timer shows instead.
     if (Test-GameMode) {
         $lblStatus.Text = $Text
-        if (-not $mini.Visible) { Show-Mini }
+        if (-not $mini.Visible) { Show-Mini -NoActivate }
         return
     }
     $p = New-Object System.Windows.Forms.Form
@@ -1029,6 +1048,7 @@ function Set-Language([string]$Code) {
     $lblLapHint.Text = T 'lapHint'
     $lblProc.Text = T 'procLabel'; $btnProcRefresh.Text = T 'procRefresh'; $lblProcHint.Text = T 'procHint'
     $lblCommand.Text = T 'cmdLabel'; $btnHelper.Text = T 'cmdHelper'
+    $tips.SetToolTip($cmbCommand, (T 'cmdTip')); $tips.SetToolTip($lblCommand, (T 'cmdTip'))
     $chkSound.Text = T 'chkSound'; $chkBeep.Text = T 'chkBeep'; $chkTray.Text = T 'chkTray'; $chkPopup.Text = T 'chkPopup'
     $grpProfile.Text = T 'grpProfile'; $btnSaveProfile.Text = T 'saveAs'; $btnDelProfile.Text = T 'delete'
     $btnStart.Text = T 'start'; $btnLap.Text = T 'lap'; $btnMini.Text = T 'mini'
@@ -1642,7 +1662,8 @@ function Complete-Command {
     $parts = Split-Commands $cmd
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
     $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
-    $loop = ($cmd -eq 'LOOP') -and $script:RunMode -ne 'PROCESS'
+    # LOOP can stand alone or with other commands (they run, then the timer starts again)
+    $loop = ($parts -contains 'LOOP') -and $script:RunMode -ne 'PROCESS'
     switch ($script:RunMode) {
         'CLOCK'   { $text = $(if ($runs) { TF 'endClockCmd' $script:ClockText } else { TF 'endClockNo' $script:ClockText }) }
         'PROCESS' { $text = $(if ($runs) { TF 'endProcCmd' $script:ProcName } else { TF 'endProcNo' $script:ProcName }) }
@@ -1655,13 +1676,17 @@ function Complete-Command {
     Write-TimerLog "RUN    $cmd"
     if ($loop) {
         $label = $lblStatus.Text
+        Invoke-TimerCommand $cmd
         Start-Phase (Get-StartSeconds) $label
         return
     }
-    if ($cmd -ne 'LOOP') { Invoke-TimerCommand $cmd }
+    Invoke-TimerCommand $cmd
     $lblStatus.Text = $text
     Set-Running $false
-    if (-not $form.Visible -and -not ($mini -and $mini.Visible)) { Show-MainWindow }
+    if (-not $form.Visible -and -not ($mini -and $mini.Visible)) {
+        # In game mode the mini timer shows instead, without leaving the game
+        if (Test-GameMode) { Show-Mini -NoActivate } else { Show-MainWindow }
+    }
 }
 
 function Complete-Phase {
@@ -1769,12 +1794,19 @@ function Set-MiniStyle {
     # Click-through needs a see-through (layered) window
     if ($chkClickThrough.Checked -and $op -ge 1) { $op = 0.99 }
     $mini.Opacity = $op
+    # A bigger size must not push it off the screen
+    if ($mini.Visible) {
+        $wa = [System.Windows.Forms.Screen]::FromControl($mini).WorkingArea
+        $x = [Math]::Max($wa.Left, [Math]::Min($mini.Left, $wa.Right - $mini.Width))
+        $y = [Math]::Max($wa.Top, [Math]::Min($mini.Top, $wa.Bottom - $mini.Height))
+        if ($x -ne $mini.Left -or $y -ne $mini.Top) { $mini.Location = New-Object System.Drawing.Point($x, $y); $script:MiniPos = $mini.Location }
+    }
     if ($script:HasNative -and $mini.IsHandleCreated) {
         try { [TimerApp.Native]::ClickThrough($mini.Handle, $chkClickThrough.Checked) } catch { }
     }
 }
 
-function Show-Mini {
+function Show-Mini([switch]$NoActivate) {
     Set-MiniStyle
     $miniTime.Text = $lblTime.Text
     if (-not $script:MiniPos) {
@@ -1792,7 +1824,12 @@ function Show-Mini {
     }
     $mini.Location = $script:MiniPos
     $form.Hide()
-    $mini.Show()
+    if ($NoActivate -and $script:HasNative) {
+        # Game mode: show it without switching away from the full-screen game
+        try { [TimerApp.Native]::ShowNoActivate($mini.Handle) } catch { $mini.Show() }
+    } else {
+        $mini.Show()
+    }
     $mini.TopMost = $true
     Set-MiniStyle
 }
@@ -2118,6 +2155,7 @@ function Install-Timer([bool]$Desktop) {
     $dir = $script:InstallDir
     if (-not (Test-Path $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $dst = Join-Path $dir 'Timer.exe'
+    if ($env:TIMER_EXE -ine $dst -and (Get-OtherTimers $dst)) { throw (T 'closeTimerFirst') }
     if ($env:TIMER_EXE -ine $dst) { Copy-Item -LiteralPath $env:TIMER_EXE -Destination $dst -Force }
     # Bring settings, profiles and log along, if the new folder has none yet
     foreach ($f in 'timer.json', 'profiles.json', 'timer.log') {
@@ -2129,6 +2167,12 @@ function Install-Timer([bool]$Desktop) {
     if ($Desktop) { New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') $dst }
     Set-UninstallInfo $dst
     return $dst
+}
+
+function Get-OtherTimers([string]$Exe) {
+    # Other running Timer windows started from this exe (not this one)
+    return @(Get-Process -Name 'Timer' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Id -ne $PID -and $_.Path -and ($_.Path -ieq $Exe) })
 }
 
 function Remove-InstallInfo {
@@ -2170,6 +2214,7 @@ function Show-Setup {
 
 function Invoke-Uninstall {
     # Started by Windows "Apps" > Uninstall (Timer.exe /uninstall)
+    if (Get-OtherTimers $env:TIMER_EXE) { Show-Info (T 'closeTimerFirst'); return }
     if (-not (Ask-YesNo (T 'uninstallQ') 'Warning')) { return }
     Remove-InstallInfo
     $dir = Split-Path -Parent $env:TIMER_EXE
@@ -2336,6 +2381,8 @@ $cmbCommand.DropDownStyle = 'DropDown'
     'rundll32.exe user32.dll,LockWorkStation',
     'start "" "https://www.youtube.com"'))
 $btnHelper = New-Control System.Windows.Forms.Button 350 275 115 26 ''
+$tips = New-Object System.Windows.Forms.ToolTip
+$tips.AutoPopDelay = 15000
 
 $chkSound = New-Control System.Windows.Forms.CheckBox 10 310 228 22 ''
 $chkBeep  = New-Control System.Windows.Forms.CheckBox 240 310 228 22 ''
@@ -2470,6 +2517,13 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 5.1
+- Added LOOP together with other commands
+- Added a tip for writing several commands
+- Fixed game mode switching away from the game
+- Fixed the mini timer going off the screen when made bigger
+- Fixed installing or uninstalling while Timer is open
+
 WHAT'S NEW IN 5.0
 - Added several commands in a row (;;)
 - Added game mode
@@ -2565,7 +2619,7 @@ which is the whole 2.3 update.
 Other than that, the last improvement I made was
 in 2022, when I was 14.
 
-Versions 2.3 to 5.0 were made by Claude
+Versions 2.3 to 5.1 were made by Claude
 (an AI by Anthropic) in December 2026, at my request.
 Claude fixed the bugs in 2.3, added all the new
 features in 3.0, moved the whole program to

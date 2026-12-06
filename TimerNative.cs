@@ -55,6 +55,15 @@ namespace TimerApp {
             if (on) ex |= 0x20; else ex &= ~0x20;
             SetWindowLong(hwnd, -20, ex);
         }
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        // Shows a window on top without taking the keyboard focus (a game keeps running)
+        public static void ShowNoActivate(IntPtr hwnd) {
+            ShowWindow(hwnd, 4);                                        // SW_SHOWNOACTIVATE
+            SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // topmost, no move/size/activate
+        }
         [DllImport("shell32.dll")]
         public static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
     }
