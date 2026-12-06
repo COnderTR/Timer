@@ -3657,6 +3657,7 @@ function Update-ExtraTimes {
 $script:RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 function Test-Startup {
+    if (-not (Test-Path $script:RunKey)) { return $false }
     try { return [bool](Get-ItemProperty -Path $script:RunKey).CanOnderTimer } catch { return $false }
 }
 
@@ -3665,6 +3666,7 @@ function Set-Startup([bool]$On) {
         if ($On) {
             $cmd = $(if ($env:TIMER_EXE) { '"{0}" /tray' -f $env:TIMER_EXE }
                      else { 'powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" /tray' -f (Join-Path $script:Root 'Timer.ps1') })
+            if (-not (Test-Path $script:RunKey)) { [void](New-Item -Path $script:RunKey -Force) }
             [void](New-ItemProperty -Path $script:RunKey -Name 'CanOnderTimer' -Value $cmd -PropertyType String -Force)
             Write-Log 'INFO' 'APP' 'Starts with Windows' ([ordered]@{ command = $cmd })
         } elseif (Test-Startup) {
