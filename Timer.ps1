@@ -3084,18 +3084,22 @@ $btnUpdate.AutoEllipsis = $true
 foreach ($c in $chkDark, $chkGame, $chkUpdates) { $c.AutoEllipsis = $true }
 $grpSettings.Controls.AddRange(@($lblLanguage, $cmbLanguage, $lblAccent, $cmbAccent, $chkDark, $chkGame, $chkUpdates, $btnUpdate))
 
-$grpMini = New-Control System.Windows.Forms.GroupBox 10 434 455 118 ''
+$grpMini = New-Control System.Windows.Forms.GroupBox 10 434 455 122 ''
 $lblMiniSize = New-Control System.Windows.Forms.Label 12 26 110 20 ''
 $cmbMiniSize = New-Control System.Windows.Forms.ComboBox 125 23 180 24 $null
 $cmbMiniSize.DropDownStyle = 'DropDownList'
 $lblOpacity = New-Control System.Windows.Forms.Label 12 58 110 20 ''
-$trkOpacity = New-Control System.Windows.Forms.TrackBar 120 52 230 30 $null
+# AutoSize off: a TrackBar is 45 px high by itself and covered the checkbox under it
+$trkOpacity = New-Control System.Windows.Forms.TrackBar 120 48 230 34 $null
+$trkOpacity.AutoSize = $false
+$trkOpacity.Size = New-Object System.Drawing.Size((S 230), (S 34))
 $trkOpacity.Minimum = 40; $trkOpacity.Maximum = 100; $trkOpacity.TickFrequency = 10; $trkOpacity.SmallChange = 5; $trkOpacity.LargeChange = 10
 $trkOpacity.Value = 85
 $lblOpacityVal = New-Control System.Windows.Forms.Label 355 58 60 20 '85%'
-$chkClickThrough = New-Control System.Windows.Forms.CheckBox 12 88 430 22 ''
+$chkClickThrough = New-Control System.Windows.Forms.CheckBox 12 88 430 26 ''
 $chkClickThrough.AutoEllipsis = $true
 $grpMini.Controls.AddRange(@($lblMiniSize, $cmbMiniSize, $lblOpacity, $trkOpacity, $lblOpacityVal, $chkClickThrough))
+$chkClickThrough.BringToFront()
 $tabTools.Controls.AddRange(@($grpSettings, $grpMini))
 
 # ---------- About tab ----------
@@ -3123,6 +3127,7 @@ WHAT'S NEW IN 5.3
 - Added updating to a fixed build of the same version
 - Removed windowed full screen from game mode
 - Fixed game mode turning on when no game is open, which hid the message box and opened the mini timer
+- Fixed the click-through option being cut off in Mini mode settings
 
 WHAT'S NEW IN 5.2
 - Fixed "When a program closes" waiting for Timer itself
