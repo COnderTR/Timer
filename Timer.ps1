@@ -2071,8 +2071,7 @@ function Update-About {
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
 WHAT'S NEW IN 4.4
-- Added a faster start: Timer.exe has its Windows helpers built in,
-  and Timer.bat compiles them only once
+- Added optimisations
 
 WHAT'S NEW IN 4.3
 - Added sharp text and correct sizes on high-DPI screens
