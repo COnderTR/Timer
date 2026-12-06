@@ -7,7 +7,8 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
 if ($errors) { $errors | ForEach-Object { Write-Host "Syntax error, line $($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
 
-$want = 'Format-LogValue', 'Get-StatEntry', 'Split-Commands', 'Format-Seconds', 'Format-Span', 'Format-Duration', 'Test-LogFilter'
+$want = 'Format-LogValue', 'Get-StatEntry', 'Split-Commands', 'Format-Seconds', 'Format-Span', 'Format-Duration', 'Test-LogFilter',
+    'Get-NextClockTime', 'ConvertTo-Seconds', 'ConvertFrom-TimerArgs'
 $found = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
 foreach ($f in $found) { . ([scriptblock]::Create($f.Extent.Text)) }
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -80,6 +81,43 @@ Test-Equal (Test-LogFilter $debug 2) $false 'timers only: UI line hidden'
 Test-Equal (Test-LogFilter $warn 3) $true 'problems: warning shown'
 Test-Equal (Test-LogFilter $old 3) $false 'problems: old timer line hidden'
 Test-Equal (Test-LogFilter $old 2) $true 'timers only: old line shown'
+
+# ---------- statistics: profile from the log line
+$e = Get-StatEntry '[2026-12-07 10:00:00.000] INFO  #b08e TIMER    DONE   COUNTDOWN 60 | run=3 profile="Study reminder 45m" planned_s=60'
+Test-Equal $e.Profile 'Study reminder 45m' 'profile with spaces'
+$e = Get-StatEntry '[2026-12-07 10:00:00.000] INFO  #b08e TIMER    DONE   EXTRA 300 | run=0 profile=Tea late_ms=3'
+Test-Equal $e.Profile 'Tea' 'profile without quotes'
+$e = Get-StatEntry '[2026-12-07 10:00:00.000] INFO  #b08e TIMER    IDLE    600 | run=4 waited_s=612'
+Test-Equal $e.Kind 'IDLE' 'not used line'
+$e = Get-StatEntry '[2026-12-07 10:00:00.000] INFO  #b08e TIMER    NETIDLE 300 | run=5 waited_s=301'
+Test-Equal $e.Seconds 300 'downloads finished line'
+
+# ---------- "At a time" with days (0 Sunday ... 6 Saturday)
+$mon = New-Object DateTime(2026, 12, 7, 10, 0, 0)   # a Monday
+Test-Equal (Get-NextClockTime $mon 23 30 @()) (New-Object DateTime(2026, 12, 7, 23, 30, 0)) 'later today'
+Test-Equal (Get-NextClockTime $mon 9 0 @()) (New-Object DateTime(2026, 12, 8, 9, 0, 0)) 'passed today: tomorrow'
+Test-Equal (Get-NextClockTime $mon 9 0 @(1)) (New-Object DateTime(2026, 12, 14, 9, 0, 0)) 'only Mondays, passed: next Monday'
+Test-Equal (Get-NextClockTime $mon 23 0 @(6, 0)) (New-Object DateTime(2026, 12, 12, 23, 0, 0)) 'weekend only: Saturday'
+Test-Equal (Get-NextClockTime $mon 23 0 @(1, 2, 3, 4, 5)) (New-Object DateTime(2026, 12, 7, 23, 0, 0)) 'weekdays: today'
+
+# ---------- command line
+Test-Equal (ConvertTo-Seconds '25') 1500 'plain number is minutes'
+Test-Equal (ConvertTo-Seconds '90s') 90 'seconds'
+Test-Equal (ConvertTo-Seconds '1h30m') 5400 'hours and minutes'
+Test-Equal (ConvertTo-Seconds '10min') 600 'min'
+Test-Equal (ConvertTo-Seconds '45:00') 2700 'm:ss'
+Test-Equal (ConvertTo-Seconds '1:02:03') 3723 'h:mm:ss'
+Test-Equal (ConvertTo-Seconds 'abc') -1 'not a time'
+$r = ConvertFrom-TimerArgs @('/countdown', '25m', '/cmd', 'shutdown /s /t 60', '/mini')
+Test-Equal $r.Mode 'COUNTDOWN' 'args: mode'
+Test-Equal $r.Seconds 1500 'args: seconds'
+Test-Equal $r.Command 'shutdown /s /t 60' 'args: command'
+Test-Equal $r.Mini $true 'args: mini'
+$r = ConvertFrom-TimerArgs @('-at', '23:30', '--tray')
+Test-Equal $r.Clock '23:30' 'args: at'
+Test-Equal $r.Tray $true 'args: tray'
+$r = ConvertFrom-TimerArgs @('/what')
+Test-Equal $r.Errors.Count 1 'args: unknown part'
 
 Write-Host ''
 Write-Host "$($script:Count - $script:Fails) of $($script:Count) tests passed"

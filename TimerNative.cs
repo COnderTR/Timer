@@ -166,12 +166,24 @@ namespace TimerApp {
         public static void CancelWake() {
             try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
         }
-        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7).
+        // The alarm sound as a WAV file in memory.
         // volume: 0.0 silent ... 1.0 loudest (0.35 was the only volume before 6.1)
-        public static byte[] AlarmWav(double volume) {
-            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
+        // style: 0 melody (C6 E6 G6 C7 - pause - G6 C7), 1 soft, 2 bells
+        public static byte[] AlarmWav(double volume, int style) {
             int rate = 22050;
-            double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
+            double[,] notes;
+            double decay, overtone;
+            if (style == 1) {
+                notes = new double[,] { { 523, 0.22 }, { 659, 0.22 }, { 784, 0.40 }, { 0, 0.10 }, { 659, 0.22 }, { 784, 0.55 } };
+                decay = 2.0; overtone = 0.0;
+            } else if (style == 2) {
+                notes = new double[,] { { 1568, 0.45 }, { 1175, 0.45 }, { 1319, 0.45 }, { 784, 0.80 } };
+                decay = 4.5; overtone = 0.45;
+            } else {
+                notes = new double[,] { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+                decay = 3.5; overtone = 0.2;
+            }
             System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
             for (int k = 0; k < notes.GetLength(0); k++) {
                 double f = notes[k, 0];
@@ -179,8 +191,10 @@ namespace TimerApp {
                 for (int i = 0; i < count; i++) {
                     if (f == 0) { samples.Add(0); continue; }
                     double t = (double)i / rate;
-                    double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
-                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
+                    double fade = Math.Exp(-decay * i / count) * Math.Min(1.0, i / 150.0);
+                    // Bells: a slightly out-of-tune second tone, like a real bell
+                    double second = style == 2 ? Math.Sin(2 * Math.PI * f * 2.76 * t) : Math.Sin(4 * Math.PI * f * t);
+                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + second * overtone;
                     samples.Add((short)(level * v * fade));
                 }
             }
@@ -194,6 +208,27 @@ namespace TimerApp {
             foreach (short x in samples) w.Write(x);
             w.Flush();
             return ms.ToArray();
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LASTINPUTINFO { public uint Size; public uint Time; }
+        [DllImport("user32.dll")]
+        static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+        // Seconds since the mouse or keyboard was last used
+        public static double IdleSeconds() {
+            LASTINPUTINFO i = new LASTINPUTINFO();
+            i.Size = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+            if (!GetLastInputInfo(ref i)) return 0;
+            return unchecked((uint)Environment.TickCount - i.Time) / 1000.0;
+        }
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int key);
+        // Timer's keyboard shortcut that is held now: 0 none, 1 Ctrl+Alt+F9, 2 Ctrl+Alt+F10, 3 Ctrl+Alt+F11
+        public static int HotkeyDown() {
+            if ((GetAsyncKeyState(0x11) & 0x8000) == 0 || (GetAsyncKeyState(0x12) & 0x8000) == 0) return 0;
+            if ((GetAsyncKeyState(0x78) & 0x8000) != 0) return 1;
+            if ((GetAsyncKeyState(0x79) & 0x8000) != 0) return 2;
+            if ((GetAsyncKeyState(0x7A) & 0x8000) != 0) return 3;
+            return 0;
         }
         [DllImport("psapi.dll")]
         static extern bool EmptyWorkingSet(IntPtr process);

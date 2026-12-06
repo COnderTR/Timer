@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 6.2 by CanOnder - PowerShell version
+#  Timer 7.0 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -11,6 +11,8 @@
 #    timer.history.log  timer results kept from log parts that were removed (for Statistics)
 # ============================================================
 
+# Command line of Timer.ps1 (Timer.exe gives its own, see Get-TimerArgs)
+$script:ScriptArgs = @($args)
 # How long each part of the start takes (written to the log when the window opens)
 $script:BootWatch = [Diagnostics.Stopwatch]::StartNew()
 $script:Boot = [ordered]@{}
@@ -221,12 +223,24 @@ namespace TimerApp {
         public static void CancelWake() {
             try { if (wakeTimer != IntPtr.Zero) CancelWaitableTimer(wakeTimer); } catch { }
         }
-        // The alarm melody as a WAV file in memory (C6 E6 G6 C7 - pause - G6 C7).
+        // The alarm sound as a WAV file in memory.
         // volume: 0.0 silent ... 1.0 loudest (0.35 was the only volume before 6.1)
-        public static byte[] AlarmWav(double volume) {
-            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
+        // style: 0 melody (C6 E6 G6 C7 - pause - G6 C7), 1 soft, 2 bells
+        public static byte[] AlarmWav(double volume, int style) {
             int rate = 22050;
-            double[,] notes = { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+            double level = 31000 * Math.Max(0.0, Math.Min(1.0, volume));
+            double[,] notes;
+            double decay, overtone;
+            if (style == 1) {
+                notes = new double[,] { { 523, 0.22 }, { 659, 0.22 }, { 784, 0.40 }, { 0, 0.10 }, { 659, 0.22 }, { 784, 0.55 } };
+                decay = 2.0; overtone = 0.0;
+            } else if (style == 2) {
+                notes = new double[,] { { 1568, 0.45 }, { 1175, 0.45 }, { 1319, 0.45 }, { 784, 0.80 } };
+                decay = 4.5; overtone = 0.45;
+            } else {
+                notes = new double[,] { { 1047, 0.11 }, { 1319, 0.11 }, { 1568, 0.11 }, { 2093, 0.26 }, { 0, 0.08 }, { 1568, 0.11 }, { 2093, 0.34 } };
+                decay = 3.5; overtone = 0.2;
+            }
             System.Collections.Generic.List<short> samples = new System.Collections.Generic.List<short>();
             for (int k = 0; k < notes.GetLength(0); k++) {
                 double f = notes[k, 0];
@@ -234,8 +248,10 @@ namespace TimerApp {
                 for (int i = 0; i < count; i++) {
                     if (f == 0) { samples.Add(0); continue; }
                     double t = (double)i / rate;
-                    double fade = Math.Exp(-3.5 * i / count) * Math.Min(1.0, i / 150.0);
-                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + Math.Sin(4 * Math.PI * f * t) * 0.2;
+                    double fade = Math.Exp(-decay * i / count) * Math.Min(1.0, i / 150.0);
+                    // Bells: a slightly out-of-tune second tone, like a real bell
+                    double second = style == 2 ? Math.Sin(2 * Math.PI * f * 2.76 * t) : Math.Sin(4 * Math.PI * f * t);
+                    double v = Math.Sin(2 * Math.PI * f * t) * 0.75 + second * overtone;
                     samples.Add((short)(level * v * fade));
                 }
             }
@@ -249,6 +265,27 @@ namespace TimerApp {
             foreach (short x in samples) w.Write(x);
             w.Flush();
             return ms.ToArray();
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct LASTINPUTINFO { public uint Size; public uint Time; }
+        [DllImport("user32.dll")]
+        static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+        // Seconds since the mouse or keyboard was last used
+        public static double IdleSeconds() {
+            LASTINPUTINFO i = new LASTINPUTINFO();
+            i.Size = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+            if (!GetLastInputInfo(ref i)) return 0;
+            return unchecked((uint)Environment.TickCount - i.Time) / 1000.0;
+        }
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int key);
+        // Timer's keyboard shortcut that is held now: 0 none, 1 Ctrl+Alt+F9, 2 Ctrl+Alt+F10, 3 Ctrl+Alt+F11
+        public static int HotkeyDown() {
+            if ((GetAsyncKeyState(0x11) & 0x8000) == 0 || (GetAsyncKeyState(0x12) & 0x8000) == 0) return 0;
+            if ((GetAsyncKeyState(0x78) & 0x8000) != 0) return 1;
+            if ((GetAsyncKeyState(0x79) & 0x8000) != 0) return 2;
+            if ((GetAsyncKeyState(0x7A) & 0x8000) != 0) return 3;
+            return 0;
         }
         [DllImport("psapi.dll")]
         static extern bool EmptyWorkingSet(IntPtr process);
@@ -308,7 +345,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '6.2'
+$script:Version     = '7.0'
 $script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -336,7 +373,7 @@ $script:Alarm = $null   # alarm melody, made in New-AlarmSound
 # - area: APP, ENV, SETTINGS, PROFILE, TIMER, CMD, UI, GAME, MINI, STATS, TOOLS, UPDATE, INSTALL, LOG, PS
 # - the event, then after " | " details as key=value. Values with spaces are in "quotes"
 #   (a quote inside is written twice), line breaks are written as \n. Numbers use a dot.
-# Statistics use only TIMER lines that start with DONE, PROC, PSTART, POMO, SWATCH or CANCEL,
+# Statistics use only TIMER lines that start with DONE, PROC, PSTART, IDLE, NETIDLE, POMO, SWATCH or CANCEL,
 # plus the old log lines of version 5.2 and before ([dd.MM.yyyy HH:mm:ss] TEXT).
 $script:Inv          = [Globalization.CultureInfo]::InvariantCulture
 $script:LogMaxBytes  = 1MB      # then the log moves to timer.log.1 and a new part starts
@@ -394,14 +431,19 @@ function Get-StatEntry([string]$Line) {
         if ($Line -notmatch '^\[(\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d)\] (.*)$') { return $null }
         $date = $Matches[1]; $text = $Matches[2]; $fmt = 'dd.MM.yyyy HH:mm:ss'
     }
-    if ($text -notmatch '^(DONE|PROC|PSTART|POMO|SWATCH|CANCEL)\b') { return $null }
+    if ($text -notmatch '^(DONE|PROC|PSTART|IDLE|NETIDLE|POMO|SWATCH|CANCEL)\b') { return $null }
     $kind = $Matches[1]
     $d = [DateTime]::MinValue
     if (-not [DateTime]::TryParseExact($date, $fmt, $script:Inv, 'None', [ref]$d)) { return $null }
     $sec = 0
     if ($text -match '(\d+)\s*$') { $sec = [int]$Matches[1] }
     if ($kind -eq 'POMO' -and $text -notmatch '^POMO\s+WORK') { return $null }
-    return [pscustomobject]@{ Date = $d; Kind = $kind; Seconds = $sec }
+    $prof = ''
+    if ($Line -match ' profile=("(?:[^"]|"")*"|[^ ]+)') {
+        $prof = $Matches[1]
+        if ($prof.StartsWith('"')) { $prof = $prof.Substring(1, $prof.Length - 2).Replace('""', '"') }
+    }
+    return [pscustomobject]@{ Date = $d; Kind = $kind; Seconds = $sec; Profile = $prof }
 }
 
 function Move-LogFiles {
@@ -472,6 +514,7 @@ function Write-TimerLog([string]$Message, $Data) {
     if ($null -eq $Data) { $Data = [ordered]@{} }
     if ($Data -isnot [string] -and -not $Data.Contains('run')) {
         $d2 = [ordered]@{ run = $script:RunId }
+        if ($script:RunProfile) { $d2.profile = $script:RunProfile }
         foreach ($k in $Data.Keys) { $d2[$k] = $Data[$k] }
         $Data = $d2
     }
@@ -597,6 +640,67 @@ en = @{
     procStartWaiting = 'Waiting for {0} to start'
     endPStartCmd = '{0} started. Running the command.'; endPStartNo = '{0} started. Timer stopped.'
     chkAwake = 'Keep the PC awake while a timer runs'
+    minShort = '{0} min'
+    daysTip = 'Tick days to run only on those days. No day ticked: the next time it comes.'
+    mIdle = 'When the PC is not used'
+    mNetIdle = 'When downloads finish'
+    idleMin = 'Minutes:'
+    netKb = 'Below KB/s:'
+    idleHint = 'Timer waits until the mouse and keyboard are not used for this many minutes, then runs the command.'
+    netHint = 'Start this while a download runs. Timer waits until the network is slower than this for this many minutes, then runs the command.'
+    idleWaiting = 'Waiting for {0} min without use'
+    netWaiting = 'Waiting for {0} min of a quiet network'
+    endIdleCmd = 'The PC was not used for {0} min. Running the command.'
+    endIdleNo = 'The PC was not used for {0} min. Timer stopped.'
+    endNetCmd = 'The network was quiet for {0} min. Running the command.'
+    endNetNo = 'The network was quiet for {0} min. Timer stopped.'
+    tabExtra = 'More timers'
+    exName = 'Name:'
+    exTime = 'Time:'
+    exCmd = 'Command:'
+    exAdd = 'Add and start'
+    exRemove = 'Remove'
+    exHint = 'These timers run at the same time as the main timer. When one ends, it shows a message and runs its command. They continue after Timer is opened again.'
+    colName = 'Name'
+    colLeft = 'Left'
+    colEnds = 'Ends'
+    colCmd = 'Command'
+    exDone = '{0}: time is up.'
+    exDefault = 'Timer {0}'
+    last30 = 'Last 30 days'
+    chart7 = 'Chart: last 7 days'
+    chart30 = 'Chart: last 30 days'
+    sProfiles = 'By profile'
+    colProfile = 'Profile'
+    colTimers = 'Timers'
+    colTime = 'Time'
+    noProfile = '(no profile)'
+    exportCsv = 'Export to CSV'
+    csvSaved = "Saved:`n{0}"
+    report = 'Report a problem'
+    reportDone = "A file for the report was saved on your desktop:`n{0}`n`nSend it to whoever helps you with Timer."
+    grpMore = 'More'
+    chkStartup = 'Start Timer with Windows (in the tray)'
+    chkHotkeys = 'Shortcuts everywhere: Ctrl+Alt+F9 open, F10 pause, F11 mini'
+    melody = 'Alarm sound:'
+    mel1 = 'Melody'
+    mel2 = 'Soft'
+    mel3 = 'Bells'
+    melFile = 'Own sound file'
+    soundFile = 'Choose file...'
+    export = 'Export settings'
+    import = 'Import settings'
+    importQ = 'Replace your settings and profiles with the ones in this file?'
+    imported = 'Settings and profiles imported.'
+    importBad = 'This file is not a Timer settings file.'
+    undoUpdate = 'Go back to the previous version'
+    undoQ = 'Go back from {0} to the version before it? Timer closes and opens the old version.'
+    noOld = 'There is no previous version to go back to. It is kept after each update.'
+    versions = 'Install another version...'
+    verText = 'Choose the version to install. Timer closes and opens it. (An older version may offer the newest one again: say No or turn off updates.)'
+    verInstall = 'Install'
+    updWentBack = 'Version {0} did not start, so Timer went back to {1}. It will not be offered again by itself.'
+    installedQ = "Timer is also installed on this PC:`n{0}`n`nOpen the installed Timer instead of this copy?"
     volume = 'Alarm volume:'
     chkWake = 'Wake the PC from sleep when the time is up'
     wakeTip = 'Works only when Allow wake timers is on in the Windows power options. Not from hibernation or when the PC is off.'
@@ -718,6 +822,67 @@ tr = @{
     procStartWaiting = '{0} açılması bekleniyor'
     endPStartCmd = '{0} açıldı. Komut çalıştırılıyor.'; endPStartNo = '{0} açıldı. Timer durdu.'
     chkAwake = 'Sayaç çalışırken bilgisayar uyumasın'
+    minShort = '{0} dk'
+    daysTip = 'Sadece o günlerde çalışması için günleri işaretle. Hiçbiri işaretli değilse: saat ilk geldiğinde.'
+    mIdle = 'Bilgisayar kullanılmayınca'
+    mNetIdle = 'İndirmeler bitince'
+    idleMin = 'Dakika:'
+    netKb = 'KB/sn altı:'
+    idleHint = 'Timer fare ve klavye bu kadar dakika kullanılmayana kadar bekler, sonra komutu çalıştırır.'
+    netHint = 'Bunu bir indirme sürerken başlat. Timer ağ bu kadar dakika bu hızın altında kalana kadar bekler, sonra komutu çalıştırır.'
+    idleWaiting = '{0} dk kullanılmaması bekleniyor'
+    netWaiting = 'Ağın {0} dk sakin kalması bekleniyor'
+    endIdleCmd = 'Bilgisayar {0} dk kullanılmadı. Komut çalıştırılıyor.'
+    endIdleNo = 'Bilgisayar {0} dk kullanılmadı. Timer durdu.'
+    endNetCmd = 'Ağ {0} dk sakin kaldı. Komut çalıştırılıyor.'
+    endNetNo = 'Ağ {0} dk sakin kaldı. Timer durdu.'
+    tabExtra = 'Ek sayaçlar'
+    exName = 'Ad:'
+    exTime = 'Süre:'
+    exCmd = 'Komut:'
+    exAdd = 'Ekle ve başlat'
+    exRemove = 'Kaldır'
+    exHint = 'Bu sayaçlar ana sayaçla aynı anda çalışır. Biri bitince mesaj gösterir ve komutunu çalıştırır. Timer yeniden açılınca kaldıkları yerden devam ederler.'
+    colName = 'Ad'
+    colLeft = 'Kalan'
+    colEnds = 'Bitiş'
+    colCmd = 'Komut'
+    exDone = '{0}: süre doldu.'
+    exDefault = 'Sayaç {0}'
+    last30 = 'Son 30 gün'
+    chart7 = 'Grafik: son 7 gün'
+    chart30 = 'Grafik: son 30 gün'
+    sProfiles = 'Profillere göre'
+    colProfile = 'Profil'
+    colTimers = 'Sayaç'
+    colTime = 'Süre'
+    noProfile = '(profilsiz)'
+    exportCsv = 'CSV olarak kaydet'
+    csvSaved = "Kaydedildi:`n{0}"
+    report = 'Sorun bildir'
+    reportDone = "Bildirim için bir dosya masaüstüne kaydedildi:`n{0}`n`nTimer konusunda sana yardım eden kişiye gönder."
+    grpMore = 'Diğer'
+    chkStartup = 'Timer Windows ile başlasın (tepside)'
+    chkHotkeys = 'Her yerde kısayol: Ctrl+Alt+F9 aç, F10 duraklat, F11 mini'
+    melody = 'Uyarı sesi türü:'
+    mel1 = 'Melodi'
+    mel2 = 'Yumuşak'
+    mel3 = 'Çan'
+    melFile = 'Kendi ses dosyam'
+    soundFile = 'Dosya seç...'
+    export = 'Ayarları dışa aktar'
+    import = 'Ayarları içe aktar'
+    importQ = 'Ayarların ve profillerin bu dosyadakilerle değiştirilsin mi?'
+    imported = 'Ayarlar ve profiller içe aktarıldı.'
+    importBad = 'Bu dosya bir Timer ayar dosyası değil.'
+    undoUpdate = 'Önceki sürüme dön'
+    undoQ = '{0} sürümünden bir önceki sürüme dönülsün mü? Timer kapanır ve eski sürüm açılır.'
+    noOld = 'Dönülecek önceki sürüm yok. Her güncellemeden sonra saklanır.'
+    versions = 'Başka bir sürüm kur...'
+    verText = 'Kurulacak sürümü seç. Timer kapanır ve onu açar. (Eski bir sürüm en yenisini yeniden önerebilir: Hayır de ya da güncellemeleri kapat.)'
+    verInstall = 'Kur'
+    updWentBack = '{0} sürümü açılmadı, Timer {1} sürümüne geri döndü. Bu sürüm bir daha kendiliğinden önerilmeyecek.'
+    installedQ = "Timer bu bilgisayarda kurulu olarak da var:`n{0}`n`nBu kopya yerine kurulu Timer açılsın mı?"
     volume = 'Uyarı sesi:'
     chkWake = 'Süre dolunca bilgisayarı uykudan uyandır'
     wakeTip = 'Sadece Windows güç seçeneklerinde Uyandırma zamanlayıcılarına izin ver açıksa çalışır. Hazırda bekletmede veya bilgisayar kapalıyken çalışmaz.'
@@ -839,6 +1004,67 @@ de = @{
     procStartWaiting = 'Warte, bis {0} startet'
     endPStartCmd = '{0} wurde gestartet. Der Befehl wird ausgeführt.'; endPStartNo = '{0} wurde gestartet. Timer angehalten.'
     chkAwake = 'PC wach halten, solange ein Timer läuft'
+    minShort = '{0} Min'
+    daysTip = 'Tage ankreuzen, um nur an diesen Tagen zu laufen. Kein Tag: beim nächsten Mal.'
+    mIdle = 'Wenn der PC nicht benutzt wird'
+    mNetIdle = 'Wenn Downloads fertig sind'
+    idleMin = 'Minuten:'
+    netKb = 'Unter KB/s:'
+    idleHint = 'Timer wartet, bis Maus und Tastatur so viele Minuten nicht benutzt werden, und führt dann den Befehl aus.'
+    netHint = 'Während eines Downloads starten. Timer wartet, bis das Netzwerk so viele Minuten langsamer ist, und führt dann den Befehl aus.'
+    idleWaiting = 'Warte auf {0} Min ohne Benutzung'
+    netWaiting = 'Warte auf {0} Min ruhiges Netzwerk'
+    endIdleCmd = 'Der PC wurde {0} Min nicht benutzt. Der Befehl wird ausgeführt.'
+    endIdleNo = 'Der PC wurde {0} Min nicht benutzt. Timer angehalten.'
+    endNetCmd = 'Das Netzwerk war {0} Min ruhig. Der Befehl wird ausgeführt.'
+    endNetNo = 'Das Netzwerk war {0} Min ruhig. Timer angehalten.'
+    tabExtra = 'Weitere Timer'
+    exName = 'Name:'
+    exTime = 'Zeit:'
+    exCmd = 'Befehl:'
+    exAdd = 'Hinzufügen und starten'
+    exRemove = 'Entfernen'
+    exHint = 'Diese Timer laufen gleichzeitig mit dem Haupttimer. Wenn einer endet, zeigt er eine Meldung und führt seinen Befehl aus. Sie laufen nach einem Neustart weiter.'
+    colName = 'Name'
+    colLeft = 'Übrig'
+    colEnds = 'Ende'
+    colCmd = 'Befehl'
+    exDone = '{0}: Die Zeit ist um.'
+    exDefault = 'Timer {0}'
+    last30 = 'Letzte 30 Tage'
+    chart7 = 'Diagramm: letzte 7 Tage'
+    chart30 = 'Diagramm: letzte 30 Tage'
+    sProfiles = 'Nach Profil'
+    colProfile = 'Profil'
+    colTimers = 'Timer'
+    colTime = 'Zeit'
+    noProfile = '(kein Profil)'
+    exportCsv = 'Als CSV exportieren'
+    csvSaved = "Gespeichert:`n{0}"
+    report = 'Problem melden'
+    reportDone = "Eine Datei für die Meldung wurde auf dem Desktop gespeichert:`n{0}`n`nSende sie an die Person, die dir hilft."
+    grpMore = 'Mehr'
+    chkStartup = 'Timer mit Windows starten (im Infobereich)'
+    chkHotkeys = 'Tastenkürzel überall: Strg+Alt+F9 öffnen, F10 Pause, F11 Mini'
+    melody = 'Alarmton:'
+    mel1 = 'Melodie'
+    mel2 = 'Sanft'
+    mel3 = 'Glocken'
+    melFile = 'Eigene Datei'
+    soundFile = 'Datei wählen...'
+    export = 'Einstellungen exportieren'
+    import = 'Einstellungen importieren'
+    importQ = 'Einstellungen und Profile durch die aus dieser Datei ersetzen?'
+    imported = 'Einstellungen und Profile importiert.'
+    importBad = 'Diese Datei ist keine Timer-Einstellungsdatei.'
+    undoUpdate = 'Zur vorherigen Version'
+    undoQ = 'Von {0} zur vorherigen Version zurück? Timer schließt sich und öffnet die alte Version.'
+    noOld = 'Keine vorherige Version vorhanden. Sie wird nach jedem Update aufbewahrt.'
+    versions = 'Andere Version installieren...'
+    verText = 'Version zum Installieren wählen. Timer schließt sich und öffnet sie. (Eine ältere Version kann die neueste wieder anbieten: Nein wählen oder Updates ausschalten.)'
+    verInstall = 'Installieren'
+    updWentBack = 'Version {0} startete nicht, Timer ist zu {1} zurückgekehrt. Sie wird nicht mehr von selbst angeboten.'
+    installedQ = "Timer ist auch auf diesem PC installiert:`n{0}`n`nDen installierten Timer statt dieser Kopie öffnen?"
     volume = 'Lautstärke:'
     chkWake = 'PC aus dem Energiesparmodus wecken, wenn die Zeit um ist'
     wakeTip = 'Funktioniert nur, wenn Zeitgeber zur Aktivierung zulassen in den Energieoptionen an ist. Nicht aus dem Ruhezustand oder wenn der PC aus ist.'
@@ -960,6 +1186,67 @@ ru = @{
     procStartWaiting = 'Ожидание запуска {0}'
     endPStartCmd = '{0} запущена. Выполняется команда.'; endPStartNo = '{0} запущена. Таймер остановлен.'
     chkAwake = 'Не давать ПК уснуть, пока работает таймер'
+    minShort = '{0} мин'
+    daysTip = 'Отметьте дни, чтобы срабатывать только в эти дни. Ни одного: в ближайший раз.'
+    mIdle = 'Когда ПК не используется'
+    mNetIdle = 'Когда загрузки завершатся'
+    idleMin = 'Минуты:'
+    netKb = 'Ниже КБ/с:'
+    idleHint = 'Таймер ждёт, пока мышь и клавиатура не используются столько минут, затем выполняет команду.'
+    netHint = 'Запустите во время загрузки. Таймер ждёт, пока сеть столько минут медленнее этого, затем выполняет команду.'
+    idleWaiting = 'Ожидание {0} мин без использования'
+    netWaiting = 'Ожидание {0} мин тихой сети'
+    endIdleCmd = 'ПК не использовался {0} мин. Выполняется команда.'
+    endIdleNo = 'ПК не использовался {0} мин. Таймер остановлен.'
+    endNetCmd = 'Сеть была тихой {0} мин. Выполняется команда.'
+    endNetNo = 'Сеть была тихой {0} мин. Таймер остановлен.'
+    tabExtra = 'Доп. таймеры'
+    exName = 'Имя:'
+    exTime = 'Время:'
+    exCmd = 'Команда:'
+    exAdd = 'Добавить и запустить'
+    exRemove = 'Удалить'
+    exHint = 'Эти таймеры работают одновременно с основным. Когда один заканчивается, он показывает сообщение и выполняет свою команду. После перезапуска они продолжаются.'
+    colName = 'Имя'
+    colLeft = 'Осталось'
+    colEnds = 'Конец'
+    colCmd = 'Команда'
+    exDone = '{0}: время вышло.'
+    exDefault = 'Таймер {0}'
+    last30 = 'Последние 30 дней'
+    chart7 = 'График: 7 дней'
+    chart30 = 'График: 30 дней'
+    sProfiles = 'По профилям'
+    colProfile = 'Профиль'
+    colTimers = 'Таймеры'
+    colTime = 'Время'
+    noProfile = '(без профиля)'
+    exportCsv = 'Экспорт в CSV'
+    csvSaved = "Сохранено:`n{0}"
+    report = 'Сообщить о проблеме'
+    reportDone = "Файл для сообщения сохранён на рабочем столе:`n{0}`n`nОтправьте его тому, кто вам помогает."
+    grpMore = 'Ещё'
+    chkStartup = 'Запускать Timer с Windows (в трее)'
+    chkHotkeys = 'Горячие клавиши везде: Ctrl+Alt+F9 открыть, F10 пауза, F11 мини'
+    melody = 'Звук сигнала:'
+    mel1 = 'Мелодия'
+    mel2 = 'Мягкий'
+    mel3 = 'Колокола'
+    melFile = 'Свой файл'
+    soundFile = 'Выбрать файл...'
+    export = 'Экспорт настроек'
+    import = 'Импорт настроек'
+    importQ = 'Заменить настройки и профили данными из этого файла?'
+    imported = 'Настройки и профили импортированы.'
+    importBad = 'Этот файл не является файлом настроек Timer.'
+    undoUpdate = 'Вернуться к прошлой версии'
+    undoQ = 'Вернуться с {0} на прошлую версию? Timer закроется и откроет старую.'
+    noOld = 'Нет прошлой версии. Она сохраняется после каждого обновления.'
+    versions = 'Установить другую версию...'
+    verText = 'Выберите версию. Timer закроется и откроет её. (Старая версия может снова предложить новую: ответьте Нет или отключите обновления.)'
+    verInstall = 'Установить'
+    updWentBack = 'Версия {0} не запустилась, Timer вернулся к {1}. Она больше не будет предлагаться сама.'
+    installedQ = "Timer также установлен на этом ПК:`n{0}`n`nОткрыть установленный Timer вместо этой копии?"
     volume = 'Громкость:'
     chkWake = 'Будить ПК из сна, когда время вышло'
     wakeTip = 'Работает, только если в электропитании Windows включены таймеры пробуждения. Не работает из гибернации или при выключенном ПК.'
@@ -1081,6 +1368,67 @@ zh = @{
     procStartWaiting = '等待 {0} 启动'
     endPStartCmd = '{0} 已启动。正在运行命令。'; endPStartNo = '{0} 已启动。计时器已停止。'
     chkAwake = '计时器运行时阻止电脑睡眠'
+    minShort = '{0} 分钟'
+    daysTip = '勾选星期几，只在这些天运行。都不勾选：下次到点时运行。'
+    mIdle = '电脑无人使用时'
+    mNetIdle = '下载完成时'
+    idleMin = '分钟：'
+    netKb = '低于 KB/s：'
+    idleHint = '计时器会等待鼠标和键盘这么多分钟没有使用，然后运行命令。'
+    netHint = '在下载进行时启动。计时器会等待网络在这么多分钟内低于此速度，然后运行命令。'
+    idleWaiting = '等待 {0} 分钟无人使用'
+    netWaiting = '等待网络安静 {0} 分钟'
+    endIdleCmd = '电脑已 {0} 分钟无人使用。正在运行命令。'
+    endIdleNo = '电脑已 {0} 分钟无人使用。计时器已停止。'
+    endNetCmd = '网络已安静 {0} 分钟。正在运行命令。'
+    endNetNo = '网络已安静 {0} 分钟。计时器已停止。'
+    tabExtra = '更多计时'
+    exName = '名称：'
+    exTime = '时间：'
+    exCmd = '命令：'
+    exAdd = '添加并开始'
+    exRemove = '删除'
+    exHint = '这些计时器与主计时器同时运行。结束时会显示消息并运行其命令。重新打开 Timer 后会继续。'
+    colName = '名称'
+    colLeft = '剩余'
+    colEnds = '结束'
+    colCmd = '命令'
+    exDone = '{0}：时间到。'
+    exDefault = '计时 {0}'
+    last30 = '最近 30 天'
+    chart7 = '图表：最近 7 天'
+    chart30 = '图表：最近 30 天'
+    sProfiles = '按配置'
+    colProfile = '配置'
+    colTimers = '次数'
+    colTime = '时长'
+    noProfile = '（无配置）'
+    exportCsv = '导出为 CSV'
+    csvSaved = "已保存：`n{0}"
+    report = '报告问题'
+    reportDone = "报告文件已保存到桌面：`n{0}`n`n请发给帮助你的人。"
+    grpMore = '更多'
+    chkStartup = '随 Windows 启动 Timer（在托盘中）'
+    chkHotkeys = '全局快捷键：Ctrl+Alt+F9 打开，F10 暂停，F11 迷你'
+    melody = '提醒声音：'
+    mel1 = '旋律'
+    mel2 = '柔和'
+    mel3 = '钟声'
+    melFile = '自己的声音文件'
+    soundFile = '选择文件...'
+    export = '导出设置'
+    import = '导入设置'
+    importQ = '用此文件中的设置和配置替换当前的？'
+    imported = '设置和配置已导入。'
+    importBad = '此文件不是 Timer 设置文件。'
+    undoUpdate = '回到上一版本'
+    undoQ = '从 {0} 回到上一版本？Timer 会关闭并打开旧版本。'
+    noOld = '没有可回退的上一版本。每次更新后会保留。'
+    versions = '安装其他版本...'
+    verText = '选择要安装的版本。Timer 会关闭并打开它。（旧版本可能再次提示最新版：选否或关闭更新。）'
+    verInstall = '安装'
+    updWentBack = '版本 {0} 无法启动，Timer 已回到 {1}。之后不会再自动提示该版本。'
+    installedQ = "此电脑上也安装了 Timer：`n{0}`n`n打开已安装的 Timer 而不是此副本？"
     volume = '提醒音量：'
     chkWake = '时间到时将电脑从睡眠中唤醒'
     wakeTip = '仅在 Windows 电源选项中允许使用唤醒定时器时有效。休眠或关机时无效。'
@@ -1192,8 +1540,9 @@ zh = @{
 $script:Boot.languages_ms = $script:BootWatch.ElapsedMilliseconds
 
 # ---------------- state ----------------
-# PSTART = when a program starts (added in 5.4, so it is last and old settings keep their mode)
-$script:ModeKeys = @('COUNTDOWN', 'CLOCK', 'POMODORO', 'STOPWATCH', 'PROCESS', 'PSTART')
+# New modes go at the end, so old settings keep their mode.
+# PSTART = when a program starts (6.0), IDLE = PC not used, NETIDLE = downloads finished (7.0)
+$script:ModeKeys = @('COUNTDOWN', 'CLOCK', 'POMODORO', 'STOPWATCH', 'PROCESS', 'PSTART', 'IDLE', 'NETIDLE')
 $script:LangCode = 'en'
 $script:Dark     = $false
 $script:State    = 'idle'      # idle, running, paused
@@ -1213,6 +1562,17 @@ $script:ProcName = ''
 $script:ProcSince = [DateTime]::MinValue
 $script:ProcCheck = [DateTime]::MinValue
 $script:ProcKnown = @{}        # PSTART: ids of the program that were already running
+$script:IdleNeed = 0           # IDLE / NETIDLE: seconds of no use / quiet network needed
+$script:NetQuietSince = [DateTime]::MinValue
+$script:NetLastBytes = -1
+$script:NetLastTime = [DateTime]::MinValue
+$script:NetRate = 0
+$script:RunProfile = ''
+$script:Extras = New-Object System.Collections.ArrayList   # "More timers"
+$script:ExtraCount = 0
+$script:HotkeyLast = 0
+$script:SkipVersion = ''
+$script:AskInstalled = $true
 $script:AwakeOn  = $false
 $script:WakeAt   = [DateTime]::MinValue
 $script:WakeWarned = $false
@@ -1240,9 +1600,22 @@ function TF([string]$Key) {
 # ---------- alarm melody (made here, no sound file needed) ----------
 function New-AlarmSound {
     # The melody is made by the Windows helpers, as loud as Settings > Alarm volume
-    if ($script:Alarm -or -not $script:HasNative) { return }
+    if ($script:Alarm) { return }
+    if ($cmbMelody.SelectedIndex -eq 3 -and $script:SoundFile -and (Test-Path -LiteralPath $script:SoundFile)) {
+        try {
+            # Own WAV file: played as it is (the volume slider does not change it)
+            $script:Alarm = New-Object System.Media.SoundPlayer($script:SoundFile)
+            $script:Alarm.Load()
+            Write-Log 'DEBUG' 'UI' 'Own alarm sound loaded' ([ordered]@{ file = $script:SoundFile })
+            return
+        } catch {
+            $script:Alarm = $null
+            Write-Log 'WARN' 'UI' 'Own alarm sound could not be loaded, the melody is used' (Get-ErrorData $_)
+        }
+    }
+    if (-not $script:HasNative) { return }
     try {
-        $bytes = [TimerApp.Native]::AlarmWav($trkVolume.Value / 100.0)
+        $bytes = [TimerApp.Native]::AlarmWav($trkVolume.Value / 100.0, [Math]::Max(0, [Math]::Min(2, $cmbMelody.SelectedIndex)))
         $script:Alarm = New-Object System.Media.SoundPlayer((New-Object System.IO.MemoryStream(,$bytes)))
         $script:Alarm.Load()
         Write-Log 'DEBUG' 'UI' 'Alarm melody made' ([ordered]@{ bytes = $bytes.Length; volume = $trkVolume.Value })
@@ -1509,7 +1882,7 @@ function Set-Language([string]$Code) {
     $lblMode.Text = T 'mode'
     $i = $cmbMode.SelectedIndex
     $cmbMode.Items.Clear()
-    [void]$cmbMode.Items.AddRange(@((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess'), (T 'mProcStart')))
+    [void]$cmbMode.Items.AddRange(@((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess'), (T 'mProcStart'), (T 'mIdle'), (T 'mNetIdle')))
     $cmbMode.SelectedIndex = [Math]::Max(0, $i)
 
     $lblH.Text = T 'hours'; $lblM.Text = T 'minutes'; $lblS.Text = T 'seconds'
@@ -1524,15 +1897,36 @@ function Set-Language([string]$Code) {
     $grpProfile.Text = T 'grpProfile'; $btnSaveProfile.Text = T 'saveAs'; $btnDelProfile.Text = T 'delete'
     $btnStart.Text = T 'start'; $btnLap.Text = T 'lap'; $btnMini.Text = T 'mini'
     $lblKeys.Text = T 'keys'
+    foreach ($qb in $script:QuickButtons) { $qb.Text = TF 'minShort' $qb.Tag }
+    $dayNames = [System.Globalization.CultureInfo]::GetCultureInfo($script:LangCulture[$script:LangCode]).DateTimeFormat.AbbreviatedDayNames
+    foreach ($db in $script:DayBoxes) { $db.Text = $dayNames[[int]$db.Tag]; $tips.SetToolTip($db, (T 'daysTip')) }
+    $lblIdleMin.Text = T 'idleMin'; $lblNetKb.Text = T 'netKb'
+    $tabExtra.Text = T 'tabExtra'; $lblExName.Text = T 'exName'; $lblExTime.Text = T 'exTime'; $lblExCmd.Text = T 'exCmd'
+    $btnExAdd.Text = T 'exAdd'; $btnExRemove.Text = T 'exRemove'; $lblExHint.Text = T 'exHint'
+    $lvExtra.Columns[0].Text = T 'colName'; $lvExtra.Columns[1].Text = T 'colLeft'; $lvExtra.Columns[2].Text = T 'colEnds'; $lvExtra.Columns[3].Text = T 'colCmd'
+    $btnReport.Text = T 'report'
+    $grpMore.Text = T 'grpMore'; $chkStartup.Text = T 'chkStartup'; $chkHotkeys.Text = T 'chkHotkeys'
+    $lblMelody.Text = T 'melody'; $btnSoundFile.Text = T 'soundFile'
+    $mi = $cmbMelody.SelectedIndex
+    $cmbMelody.Items.Clear()
+    [void]$cmbMelody.Items.AddRange(@((T 'mel1'), (T 'mel2'), (T 'mel3'), (T 'melFile')))
+    $cmbMelody.SelectedIndex = [Math]::Max(0, $mi)
+    $btnExport.Text = T 'export'; $btnImport.Text = T 'import'; $btnUndoUpdate.Text = T 'undoUpdate'; $btnVersions.Text = T 'versions'
     Update-Buttons
 
     $lblPeriod.Text = T 'period'
     $j = $cmbPeriod.SelectedIndex
     $cmbPeriod.Items.Clear()
-    [void]$cmbPeriod.Items.AddRange(@((T 'thisWeek'), (T 'thisMonth'), (T 'allTime')))
+    [void]$cmbPeriod.Items.AddRange(@((T 'thisWeek'), (T 'thisMonth'), (T 'allTime'), (T 'last30')))
     $cmbPeriod.SelectedIndex = [Math]::Max(0, $j)
     $lblStatsNote.Text = T 'statsNote'
-    $lblLast7.Text = T 'sLast7'
+    $lblLast7.Text = ''
+    $ci = $cmbChart.SelectedIndex
+    $cmbChart.Items.Clear()
+    [void]$cmbChart.Items.AddRange(@((T 'chart7'), (T 'chart30')))
+    $cmbChart.SelectedIndex = [Math]::Max(0, $ci)
+    $lblSProfiles.Text = T 'sProfiles'; $btnCsv.Text = T 'exportCsv'
+    $lvProfiles.Columns[0].Text = T 'colProfile'; $lvProfiles.Columns[1].Text = T 'colTimers'; $lvProfiles.Columns[2].Text = T 'colTime'
 
     $btnLogRefresh.Text = T 'logRefresh'; $btnLogClear.Text = T 'logClear'; $btnLogOpen.Text = T 'logOpen'
     $lf = $cmbLogFilter.SelectedIndex
@@ -1646,11 +2040,16 @@ function Get-CountdownSeconds {
 
 function Use-Profile($P) {
     Set-Mode ([string]$P.mode)
-    if ($P.mode -eq 'CLOCK') { Set-ClockValue $P.clock }
+    if ($P.mode -eq 'CLOCK') { Set-ClockValue $P.clock; Set-ClockDays ([string]$P.days) }
     elseif ($P.mode -eq 'PROCESS' -or $P.mode -eq 'PSTART') { $cmbProc.Text = [string]$P.process }
+    elseif ($P.mode -eq 'IDLE' -or $P.mode -eq 'NETIDLE') {
+        if ($P.idleMin) { $nudIdleMin.Value = [Math]::Max(1, [Math]::Min(1440, [int]$P.idleMin)) }
+        if ($P.netKb) { $nudNetKb.Value = [Math]::Max(1, [Math]::Min(100000, [int]$P.netKb)) }
+    }
     else { Set-CountdownValue ([int]$P.seconds) }
     $cmbCommand.Text = [string]$P.command
-    $chkSound.Checked = $(if ($null -ne $P.sound) { [bool]$P.sound } else { $true })
+    # Profiles of 4.0 and before have "tts" instead of "sound"
+    $chkSound.Checked = $(if ($null -ne $P.sound) { [bool]$P.sound } elseif ($null -ne $P.tts) { [bool]$P.tts } else { $true })
     $chkBeep.Checked = [bool]$P.beep
     $chkTray.Checked = [bool]$P.tray
     $lblStatus.Text  = TF 'profLoaded' $P.name
@@ -1678,6 +2077,7 @@ function Save-CurrentAsProfile {
         process = $cmbProc.Text.Trim()
         command = $cmbCommand.Text.Trim()
         sound = $chkSound.Checked; beep = $chkBeep.Checked; tray = $chkTray.Checked
+        days = ((Get-ClockDays) -join ','); idleMin = [int]$nudIdleMin.Value; netKb = [int]$nudNetKb.Value
     })
     Write-Log 'INFO' 'PROFILE' 'Profile saved' ([ordered]@{ name = $name; replaced = [bool]$old; mode = $mode; command = $cmbCommand.Text.Trim() })
     Save-Profiles
@@ -1728,6 +2128,16 @@ function Get-SettingsObject {
         miniSize = [int]$cmbMiniSize.SelectedIndex
         miniOpacity = [int]$trkOpacity.Value
         clickThrough = $chkClickThrough.Checked
+        days = ((Get-ClockDays) -join ',')
+        idleMin = [int]$nudIdleMin.Value
+        netKb = [int]$nudNetKb.Value
+        melody = [int]$cmbMelody.SelectedIndex
+        soundFile = $script:SoundFile
+        hotkeys = $chkHotkeys.Checked
+        chartDays = [int]$cmbChart.SelectedIndex
+        extras = @($script:Extras | ForEach-Object { @{ name = $_.Name; ends = $_.End.ToString('o'); cmd = $_.Cmd; total = $_.Total } })
+        skipVersion = $script:SkipVersion
+        askInstalled = $script:AskInstalled
     }
 }
 
@@ -1748,7 +2158,7 @@ function Write-SettingsChanges($Flat) {
         $old = $script:LastSaved[$k]
         if ($old -ne $Flat[$k]) {
             # Window and mini positions change often, they are details
-            $level = $(if ($k -eq 'window' -or $k -eq 'mini') { 'DEBUG' } else { 'INFO' })
+            $level = $(if (@('window', 'mini', 'statsPeriod', 'chartDays', 'extras') -contains $k) { 'DEBUG' } else { 'INFO' })
             Write-Log $level 'SETTINGS' "Changed: $k" ('key={0} old={1} new={2}' -f $k, $old, $Flat[$k])
         }
     }
@@ -1760,7 +2170,7 @@ function Save-Settings([switch]$Backup) {
         $flat = ConvertTo-FlatSettings $obj
         Write-SettingsChanges $flat
         $script:LastSaved = $flat
-        $json = $obj | ConvertTo-Json
+        $json = $obj | ConvertTo-Json -Depth 4
         if ($Backup -and (Test-Path $script:Settings)) {
             $old = Get-Content -Path $script:Settings -Raw -Encoding UTF8
             if ($old.Trim() -ne $json.Trim()) {
@@ -1798,7 +2208,7 @@ function Use-Settings($o) {
         if ($null -ne $o.rounds) { $nudRounds.Value = $o.rounds }
         if ($o.process) { $cmbProc.Text = [string]$o.process }
         $cmbCommand.Text = [string]$o.command
-        $chkSound.Checked = $(if ($null -ne $o.sound) { [bool]$o.sound } else { $true }); $chkBeep.Checked = [bool]$o.beep
+        $chkSound.Checked = $(if ($null -ne $o.sound) { [bool]$o.sound } elseif ($null -ne $o.tts) { [bool]$o.tts } else { $true }); $chkBeep.Checked = [bool]$o.beep
         $chkTray.Checked = [bool]$o.tray; $chkPopup.Checked = [bool]$o.popup
         if ($o.mini) { $script:MiniPos = New-Object System.Drawing.Point([int]$o.mini.x, [int]$o.mini.y) }
         if ($null -ne $o.updates) { $chkUpdates.Checked = [bool]$o.updates }
@@ -1813,7 +2223,19 @@ function Use-Settings($o) {
         $script:Loading = $false
         $lblOpacityVal.Text = "$($trkOpacity.Value)%"
         $lblVolumeVal.Text = "$($trkVolume.Value)%"
-        if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 2) {
+        $script:Loading = $true
+        if ($null -ne $o.days) { Set-ClockDays ([string]$o.days) }
+        if ($o.idleMin) { $nudIdleMin.Value = [Math]::Max(1, [Math]::Min(1440, [int]$o.idleMin)) }
+        if ($o.netKb) { $nudNetKb.Value = [Math]::Max(1, [Math]::Min(100000, [int]$o.netKb)) }
+        if ($null -ne $o.soundFile) { $script:SoundFile = [string]$o.soundFile }
+        if ($null -ne $o.melody -and [int]$o.melody -ge 0 -and [int]$o.melody -le 3) { $cmbMelody.SelectedIndex = [int]$o.melody }
+        if ($null -ne $o.hotkeys) { $chkHotkeys.Checked = [bool]$o.hotkeys }
+        if ($null -ne $o.chartDays -and [int]$o.chartDays -ge 0 -and [int]$o.chartDays -le 1) { $cmbChart.SelectedIndex = [int]$o.chartDays }
+        if ($o.skipVersion) { $script:SkipVersion = [string]$o.skipVersion }
+        if ($null -ne $o.askInstalled) { $script:AskInstalled = [bool]$o.askInstalled }
+        if ($o.extras) { Import-Extras $o.extras }
+        $script:Loading = $false
+        if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 3) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
         }
     } catch {
@@ -1974,7 +2396,22 @@ function Set-TaskbarProgress([int]$State, [double]$Done, [double]$Total) {
 function Set-TimeText([string]$Text, $Color) {
     $lblTime.Text = $Text
     $lblTime.ForeColor = $Color
-    if ($mini -and $mini.Visible) { $miniTime.Text = $Text }
+    if ($mini -and $mini.Visible) { $miniTime.Text = $Text; Update-MiniInfo }
+}
+
+function Update-MiniInfo {
+    # Mini timer: what runs (medium and large size) and a thin bar that fills up
+    if (-not ($mini -and $mini.Visible)) { return }
+    $showInfo = $cmbMiniSize.SelectedIndex -ge 1 -and $script:State -ne 'idle'
+    $miniInfo.Visible = $showInfo
+    if ($showInfo -and $miniInfo.Text -ne $lblStatus.Text) { $miniInfo.Text = $lblStatus.Text }
+    $frac = -1
+    if ($script:State -ne 'idle' -and @('COUNTDOWN', 'CLOCK', 'POMODORO') -contains $script:RunMode -and $script:Total -gt 0) {
+        $left = $(if ($script:State -eq 'paused') { $script:Left.TotalSeconds } else { ($script:EndTime - (Get-Date)).TotalSeconds })
+        $frac = [Math]::Max(0.0, [Math]::Min(1.0, ($script:Total - $left) / $script:Total))
+    }
+    $miniBar.Visible = $frac -ge 0
+    if ($frac -ge 0) { $miniFill.Width = [int]($miniBar.ClientSize.Width * $frac) }
 }
 
 function Update-Buttons {
@@ -1997,7 +2434,7 @@ function Update-Buttons {
 function Set-KeepAwake([bool]$On) {
     # The PC does not go to sleep while a timer runs (Settings > Keep the PC awake)
     if (-not $script:HasNative) { return }
-    $want = $On -and $chkAwake.Checked
+    $want = ($On -or $script:Extras.Count -gt 0) -and $chkAwake.Checked
     if ($want -eq $script:AwakeOn) { return }
     $ok = $false
     try { $ok = [TimerApp.Native]::KeepAwake($want) } catch { }
@@ -2071,31 +2508,52 @@ function Get-PomodoroLabel([string]$WhatKey) {
     return (TF 'pomoLabel' (T $WhatKey) "$($script:Round)$of" $script:Done)
 }
 
+function Get-NextClockTime([DateTime]$Now, [int]$Hour, [int]$Minute, [int[]]$Days) {
+    # The next time HH:mm comes, on one of the days (0 Sunday ... 6 Saturday); no days = any day
+    $t = $Now.Date.AddHours($Hour).AddMinutes($Minute)
+    for ($i = 0; $i -lt 8; $i++) {
+        $c = $t.AddDays($i)
+        if ($c -gt $Now -and (-not $Days -or $Days.Count -eq 0 -or $Days -contains [int]$c.DayOfWeek)) { return $c }
+    }
+    return $t.AddDays(1)
+}
+
+function Set-ClockDays([string]$Text) {
+    $want = @($Text -split ',' | Where-Object { $_ -match '^\d$' } | ForEach-Object { [int]$_ })
+    foreach ($db in $script:DayBoxes) { $db.Checked = $want -contains [int]$db.Tag }
+}
+
+function Get-ClockDays {
+    return @($script:DayBoxes | Where-Object { $_.Checked } | ForEach-Object { [int]$_.Tag })
+}
+
 function Get-StartSeconds {
     if ((Get-Mode) -eq 'CLOCK') {
-        $target = [DateTime]::Today.AddHours($dtClock.Value.Hour).AddMinutes($dtClock.Value.Minute)
-        if ($target -le (Get-Date)) { $target = $target.AddDays(1) }
-        return [int][Math]::Ceiling(($target - (Get-Date)).TotalSeconds)
+        $now = Get-Date
+        $target = Get-NextClockTime $now $dtClock.Value.Hour $dtClock.Value.Minute (Get-ClockDays)
+        return [int][Math]::Ceiling(($target - $now).TotalSeconds)
     }
     return Get-CountdownSeconds
 }
 
 function Get-StartData([string]$Mode) {
     # Everything about a timer that starts, for the log
-    $cmd = $cmbCommand.Text.Trim()
-    $parts = Split-Commands $cmd
-    return [ordered]@{
-        run = $script:RunId; mode = $Mode
-        profile = $(if ($cmbProfile.SelectedIndex -gt 0) { [string]$cmbProfile.SelectedItem } else { '' })
-        command = $cmd; parts = $parts.Count; loop = ($parts -contains 'LOOP')
-        sound = $chkSound.Checked; red_last10 = $chkBeep.Checked; tray = $chkTray.Checked; popup = $chkPopup.Checked
-        game_mode = $chkGame.Checked }
+    $d = [ordered]@{ run = $script:RunId; mode = $Mode; profile = $script:RunProfile }
+    if (@('POMODORO', 'STOPWATCH') -notcontains $Mode) {
+        $cmd = $cmbCommand.Text.Trim()
+        $parts = Split-Commands $cmd
+        $d.command = $cmd; $d.parts = $parts.Count; $d.loop = ($parts -contains 'LOOP')
+    }
+    $d.sound = $chkSound.Checked; $d.red_last10 = $chkBeep.Checked; $d.tray = $chkTray.Checked; $d.popup = $chkPopup.Checked
+    $d.game_mode = $chkGame.Checked
+    return $d
 }
 
 function Start-Timer {
     $mode = Get-Mode
     $script:RunId++
     $script:LoopCount = 0
+    $script:RunProfile = $(if ($cmbProfile.SelectedIndex -gt 0) { [string]$cmbProfile.SelectedItem } else { '' })
     Write-Log 'DEBUG' 'TIMER' 'Start pressed' ([ordered]@{ run = $script:RunId; mode = $mode })
     switch ($mode) {
         'POMODORO' {
@@ -2147,6 +2605,23 @@ function Start-Timer {
             Write-TimerLog ('START  {0} {1}, command: {2}' -f $mode, $name, $cmbCommand.Text) $d
             Set-Running $true
             Set-TaskbarProgress 1 0 1
+        }
+        { $_ -eq 'IDLE' -or $_ -eq 'NETIDLE' } {
+            Save-Settings -Backup
+            $script:RunMode = $mode
+            $script:IdleNeed = [int]$nudIdleMin.Value * 60
+            $script:ProcSince = Get-Date
+            $script:ProcCheck = Get-Date
+            $script:NetQuietSince = Get-Date
+            $script:NetLastBytes = -1
+            $script:State = 'running'
+            $lblStatus.Text = TF $(if ($mode -eq 'NETIDLE') { 'netWaiting' } else { 'idleWaiting' }) ([int]$nudIdleMin.Value)
+            $d = Get-StartData $mode
+            $d.minutes = [int]$nudIdleMin.Value
+            if ($mode -eq 'NETIDLE') { $d.below_kb_s = [int]$nudNetKb.Value }
+            Write-TimerLog ('START  {0} {1} min, command: {2}' -f $mode, $nudIdleMin.Value, $cmbCommand.Text) $d
+            Set-Running $true
+            Set-TaskbarProgress 2 0 $script:IdleNeed
         }
         default {
             $secs = Get-StartSeconds
@@ -2239,7 +2714,7 @@ function Stop-Timer {
     $script:State = 'idle'
     if ($script:RunMode -eq 'POMODORO') { Write-TimerLog "POMODORO cancelled after $($script:Done) work rounds" ([ordered]@{ phase = $script:Phase; round = $script:Round }) }
     $cd = [ordered]@{ mode = $script:RunMode; reason = 'user' }
-    if ($script:RunMode -eq 'PROCESS' -or $script:RunMode -eq 'PSTART') { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
+    if (@('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -contains $script:RunMode) { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
     else { $cd.left_s = $left; $cd.total_s = $script:Total; $cd.loops = $script:LoopCount }
     Write-TimerLog 'CANCEL' $cd
     $lblStatus.Text = T 'cancelled'
@@ -2255,8 +2730,11 @@ function Complete-Command {
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
     $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
     # LOOP can stand alone or with other commands (they run, then the timer starts again)
-    $loop = ($parts -contains 'LOOP') -and $script:RunMode -ne 'PROCESS' -and $script:RunMode -ne 'PSTART'
+    $loop = ($parts -contains 'LOOP') -and @('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -notcontains $script:RunMode
+    $mins = [int]($script:IdleNeed / 60)
     switch ($script:RunMode) {
+        'IDLE'    { $text = $(if ($runs) { TF 'endIdleCmd' $mins } else { TF 'endIdleNo' $mins }) }
+        'NETIDLE' { $text = $(if ($runs) { TF 'endNetCmd' $mins } else { TF 'endNetNo' $mins }) }
         'PSTART'  { $text = $(if ($runs) { TF 'endPStartCmd' $script:ProcName } else { TF 'endPStartNo' $script:ProcName }) }
         'CLOCK'   { $text = $(if ($runs) { TF 'endClockCmd' $script:ClockText } else { TF 'endClockNo' $script:ClockText }) }
         'PROCESS' { $text = $(if ($runs) { TF 'endProcCmd' $script:ProcName } else { TF 'endProcNo' $script:ProcName }) }
@@ -2341,6 +2819,25 @@ function Update-Display {
         return
     }
 
+    if ($script:RunMode -eq 'IDLE' -or $script:RunMode -eq 'NETIDLE') {
+        if (((Get-Date) - $script:ProcCheck).TotalSeconds -ge 1) {
+            $script:ProcCheck = Get-Date
+            $quiet = Get-QuietSeconds
+            Set-TimeText (Format-Seconds ([Math]::Max(0, $script:IdleNeed - [int]$quiet))) $script:Pal.Accent
+            Set-TaskbarProgress 2 ([Math]::Min($quiet, $script:IdleNeed)) $script:IdleNeed
+            if ($quiet -ge $script:IdleNeed) {
+                $script:State = 'idle'
+                $el = (Get-Date) - $script:ProcSince
+                $kind = $(if ($script:RunMode -eq 'NETIDLE') { 'NETIDLE' } else { 'IDLE   ' })
+                $nd = [ordered]@{ waited_s = $el; needed_s = $script:IdleNeed }
+                if ($script:RunMode -eq 'NETIDLE') { $nd.kb_s = [Math]::Round($script:NetRate / 1KB, 1) }
+                Write-TimerLog ('{0} {1}' -f $kind, [int]$el.TotalSeconds) $nd
+                Complete-Command
+            }
+        }
+        return
+    }
+
     if ($script:RunMode -eq 'PROCESS' -or $script:RunMode -eq 'PSTART') {
         $el = (Get-Date) - $script:ProcSince
         $text = Format-Seconds ([int]$el.TotalSeconds)
@@ -2412,6 +2909,10 @@ function Set-MiniStyle {
     $mini.Size = New-Object System.Drawing.Size((S $z[0]), (S $z[1]))
     $miniTime.Font = New-Object System.Drawing.Font('Consolas', $z[2], [System.Drawing.FontStyle]::Bold)
     $miniTime.ForeColor = $script:AccentMini
+    $miniFill.BackColor = $script:AccentMini
+    $miniBar.BackColor = [System.Drawing.Color]::FromArgb(60, 60, 60)
+    $miniInfo.Font = New-Object System.Drawing.Font('Segoe UI', $(if ($cmbMiniSize.SelectedIndex -ge 2) { 9 } else { 7.5 }))
+    $miniInfo.Height = (S $(if ($cmbMiniSize.SelectedIndex -ge 2) { 18 } else { 14 }))
     $op = [double]$trkOpacity.Value / 100
     # Click-through needs a see-through (layered) window
     if ($chkClickThrough.Checked -and $op -ge 1) { $op = 0.99 }
@@ -2457,6 +2958,7 @@ function Show-Mini([switch]$NoActivate) {
     }
     $mini.TopMost = $true
     Set-MiniStyle
+    Update-MiniInfo
     Write-Log 'INFO' 'MINI' 'Mini timer shown' ([ordered]@{
         no_activate = [bool]$NoActivate; pos = "$($mini.Left),$($mini.Top)"; size = "$($mini.Width)x$($mini.Height)"
         size_index = $cmbMiniSize.SelectedIndex; opacity = $mini.Opacity; click_through = $chkClickThrough.Checked
@@ -2488,34 +2990,39 @@ function Update-Stats {
     switch ($cmbPeriod.SelectedIndex) {
         0 { $from = $now.Date.AddDays(-((([int]$now.DayOfWeek) + 6) % 7)) }   # Monday of this week
         1 { $from = New-Object DateTime($now.Year, $now.Month, 1) }
+        3 { $from = $now.Date.AddDays(-29) }                                 # last 30 days
         default { $from = [DateTime]::MinValue }
     }
+    $chartDays = $(if ($cmbChart.SelectedIndex -eq 1) { 30 } else { 7 })
     $timers = 0; $timerSec = 0; $pomo = 0; $focus = 0; $sw = 0; $cancel = 0
     $days = @{}
-    for ($i = 0; $i -lt 7; $i++) { $days[$now.Date.AddDays(-$i)] = 0 }
+    for ($i = 0; $i -lt $chartDays; $i++) { $days[$now.Date.AddDays(-$i)] = 0 }
+    $byProfile = @{}
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $entries = Get-LogEntries
+    $script:StatEntries = $entries
     foreach ($e in $entries) {
         $sec = $e.Seconds
         $inPeriod = $e.Date -ge $from
-        switch ($e.Kind) {
-            'DONE'   { if ($inPeriod) { $timers++; $timerSec += $sec } }
-            'PROC'   { if ($inPeriod) { $timers++; $timerSec += $sec } }
-            'PSTART' { if ($inPeriod) { $timers++; $timerSec += $sec } }
-            'POMO'   { if ($inPeriod) { $pomo++; $focus += $sec } }
-            'SWATCH' { if ($inPeriod) { $sw += $sec } }
-            'CANCEL' { if ($inPeriod) { $cancel++ } }
-            default  { $sec = 0 }
+        $counted = $true
+        switch -regex ($e.Kind) {
+            '^(DONE|PROC|PSTART|IDLE|NETIDLE)$' { if ($inPeriod) { $timers++; $timerSec += $sec } }
+            '^POMO$'   { if ($inPeriod) { $pomo++; $focus += $sec } }
+            '^SWATCH$' { if ($inPeriod) { $sw += $sec } }
+            '^CANCEL$' { if ($inPeriod) { $cancel++ }; $counted = $false }
         }
-        if ($e.Kind -match '^(DONE|PROC|PSTART|POMO|SWATCH)$' -and $days.ContainsKey($e.Date.Date)) {
-            $days[$e.Date.Date] += $sec
+        if ($counted -and $days.ContainsKey($e.Date.Date)) { $days[$e.Date.Date] += $sec }
+        if ($counted -and $inPeriod) {
+            $key = $(if ($e.Profile) { $e.Profile } else { T 'noProfile' })
+            if (-not $byProfile.ContainsKey($key)) { $byProfile[$key] = @(0, 0) }
+            $byProfile[$key] = @(($byProfile[$key][0] + 1), ($byProfile[$key][1] + $sec))
         }
     }
 
     Write-Log 'DEBUG' 'STATS' 'Statistics updated' ([ordered]@{
         period = $cmbPeriod.SelectedIndex; from = $from; entries = $entries.Count; timers = $timers; timer_s = $timerSec
-        pomodoros = $pomo; focus_s = $focus; stopwatch_s = $sw; cancelled = $cancel; ms = $watch.ElapsedMilliseconds })
+        pomodoros = $pomo; focus_s = $focus; stopwatch_s = $sw; cancelled = $cancel; profiles = $byProfile.Count; ms = $watch.ElapsedMilliseconds })
     $valTimers.Text = [string]$timers
     $valTimerTime.Text = Format-Duration $timerSec
     $valPomo.Text = [string]$pomo
@@ -2525,17 +3032,45 @@ function Update-Stats {
     $lblSTimers.Text = T 'sTimers'; $lblSTimerTime.Text = T 'sTimerTime'; $lblSPomo.Text = T 'sPomo'
     $lblSFocus.Text = T 'sFocus'; $lblSSw.Text = T 'sSw'; $lblSCancel.Text = T 'sCancel'
 
+    $lvProfiles.BeginUpdate()
+    $lvProfiles.Items.Clear()
+    foreach ($k in ($byProfile.Keys | Sort-Object { -$byProfile[$_][1] })) {
+        $it = New-Object System.Windows.Forms.ListViewItem([string]$k)
+        [void]$it.SubItems.Add([string]$byProfile[$k][0])
+        [void]$it.SubItems.Add((Format-Duration $byProfile[$k][1]))
+        [void]$lvProfiles.Items.Add($it)
+    }
+    $lvProfiles.EndUpdate()
+
     $culture = [System.Globalization.CultureInfo]::GetCultureInfo($script:LangCulture[$script:LangCode])
     $data = @()
-    for ($i = 6; $i -ge 0; $i--) {
+    for ($i = $chartDays - 1; $i -ge 0; $i--) {
         $d = $now.Date.AddDays(-$i)
-        $data += [pscustomobject]@{
-            Label = $culture.DateTimeFormat.GetAbbreviatedDayName($d.DayOfWeek)
-            Value = [int][Math]::Round($days[$d] / 60)
-        }
+        # 30 days: only every 5th day gets a label, so they do not overlap
+        $label = $(if ($chartDays -eq 7) { $culture.DateTimeFormat.GetAbbreviatedDayName($d.DayOfWeek) } elseif ($i % 5 -eq 0) { [string]$d.Day } else { '' })
+        $data += [pscustomobject]@{ Label = $label; Value = [int][Math]::Round($days[$d] / 60) }
     }
     $script:ChartData = $data
     $pnlChart.Invalidate()
+}
+
+function Export-StatsCsv {
+    # All timer results (from all log parts) as a table for Excel
+    if (-not $script:StatEntries) { Update-Stats }
+    $dlg = New-Object System.Windows.Forms.SaveFileDialog
+    $dlg.Filter = 'CSV (*.csv)|*.csv'
+    $dlg.FileName = 'Timer-statistics-{0}.csv' -f (Get-Date -Format 'yyyy-MM-dd')
+    if ($dlg.ShowDialog() -ne 'OK') { return }
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add('date;kind;seconds;profile')
+    foreach ($e in $script:StatEntries) {
+        $lines.Add(('{0};{1};{2};{3}' -f $e.Date.ToString('yyyy-MM-dd HH:mm:ss'), $e.Kind, $e.Seconds, ($e.Profile -replace ';', ',')))
+    }
+    try {
+        [IO.File]::WriteAllLines($dlg.FileName, $lines, (New-Object System.Text.UTF8Encoding($true)))
+        Write-Log 'INFO' 'STATS' 'Statistics exported' ([ordered]@{ file = $dlg.FileName; rows = $lines.Count - 1 })
+        Show-Info (TF 'csvSaved' $dlg.FileName)
+    } catch { Write-Log 'ERROR' 'STATS' 'CSV could not be saved' (Get-ErrorData $_); Show-Info $_.Exception.Message }
 }
 
 # ============================================================
@@ -2635,6 +3170,7 @@ function Remove-Timer {
     foreach ($f in $paths) { Remove-Item -LiteralPath $f -Force -ErrorAction Ignore }
     Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') -Force -ErrorAction Ignore
     if (Test-Installed) { Remove-InstallInfo }
+    Set-Startup $false
     [void][System.Windows.Forms.MessageBox]::Show((T 'deleted'), 'Timer')
     $script:Deleted = $true
     $script:ExitReason = 'Timer deleted'
@@ -2725,6 +3261,9 @@ function Test-Update([switch]$Manual) {
         $assets = @($rel.assets | ForEach-Object { '{0}({1})' -f $_.name, $_.size })
         Write-Log 'INFO' 'UPDATE' 'Newest release found' ([ordered]@{ tag = [string]$rel.tag_name; published = [string]$rel.published_at; assets = $assets; ms = $script:BackgroundMs })
         if (-not [Version]::TryParse($tag, [ref]$newVer)) { Write-Log 'WARN' 'UPDATE' 'Release tag is not a version' ([ordered]@{ tag = $tag }); return }
+        if (-not $manual -and $script:SkipVersion -and $tag -eq $script:SkipVersion) {
+            Write-Log 'INFO' 'UPDATE' 'Version skipped (it did not start before, or you went back from it)' ([ordered]@{ tag = $tag }); return
+        }
         $same = $false
         if ($newVer -eq [Version]$script:Version) {
             # Same version number, but the file on GitHub may be newer (a fixed build of this version)
@@ -2802,25 +3341,46 @@ function Install-Update($Rel, [string]$Tag) {
             if ($actual -ne $u.Expected) { throw (T 'updBadHash') }
             if ($u.IsExe) {
                 # Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
+                # The old Timer.exe stays as Timer.exe.old ("Go back to the previous version").
+                # Versions from 7.0 on delete timer.update-pending when their window opens;
+                # if that does not happen within a minute, the script puts the old version back.
                 $cmdFile = Join-Path $env:TEMP 'timer_update.cmd'
+                $pending = Join-Path (Split-Path -Parent $u.Target) 'timer.update-pending'
+                $failed = Join-Path (Split-Path -Parent $u.Target) 'timer.update-failed'
                 $lines = @(
                     '@echo off',
                     'set n=0',
                     ':wait',
                     'timeout /t 1 /nobreak >nul',
                     'set /a n+=1',
-                    ('move /y "{0}" "{1}" >nul 2>&1 && goto done' -f $u.New, $u.Target),
-                    'if %n% lss 30 goto wait',
-                    'exit /b',
-                    ':done',
-                    ('start "" "{0}"' -f $u.Target),
-                    'del "%~f0"')
+                    ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $PID),
+                    ('copy /y "{0}" "{0}.old" >nul 2>&1' -f $u.Target),
+                    ('move /y "{0}" "{1}" >nul 2>&1 || (if %n% lss 150 goto wait)' -f $u.New, $u.Target))
+                $newVer = $null
+                if ([Version]::TryParse($u.Tag, [ref]$newVer) -and $newVer -ge [Version]'7.0') {
+                    $lines += @(
+                        ('echo {0}> "{1}"' -f $u.Tag, $pending),
+                        ('start "" "{0}"' -f $u.Target),
+                        'set w=0',
+                        ':check',
+                        'timeout /t 1 /nobreak >nul',
+                        'set /a w+=1',
+                        ('if not exist "{0}" goto ok' -f $pending),
+                        'if %w% lss 60 goto check',
+                        ('del "{0}" >nul 2>&1' -f $pending),
+                        ('copy /y "{0}.old" "{0}" >nul 2>&1 && (echo {1}> "{2}") && start "" "{0}"' -f $u.Target, $u.Tag, $failed),
+                        ':ok')
+                } else {
+                    $lines += ('start "" "{0}"' -f $u.Target)
+                }
+                $lines += 'del "%~f0"'
                 [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
                 Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
                 Write-Log 'INFO' 'UPDATE' 'Swap script started; Timer.exe is replaced after Timer closes' ([ordered]@{ script = $cmdFile; target = $u.Target })
             } else {
+                Copy-Item -LiteralPath $u.Target -Destination ($u.Target + '.old') -Force
                 Move-Item -LiteralPath $u.New -Destination $u.Target -Force
-                Write-Log 'INFO' 'UPDATE' 'Timer.ps1 replaced' ([ordered]@{ target = $u.Target })
+                Write-Log 'INFO' 'UPDATE' 'Timer.ps1 replaced (old one kept as Timer.ps1.old)' ([ordered]@{ target = $u.Target })
                 $bat = Join-Path $script:Root 'Timer.bat'
                 if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
                 else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$($u.Target)`"" }
@@ -2901,6 +3461,8 @@ function Install-Timer([bool]$Desktop) {
     New-Shortcut $startLnk $dst
     if ($Desktop) { New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Timer.lnk') $dst }
     Set-UninstallInfo $dst
+    # "Start with Windows" moves to the installed copy
+    if (Test-Startup) { try { [void](New-ItemProperty -Path $script:RunKey -Name 'CanOnderTimer' -Value ('"{0}" /tray' -f $dst) -PropertyType String -Force) } catch { } }
     Write-Log 'INFO' 'INSTALL' 'Installed' ([ordered]@{ exe = $dst; start_menu = $startLnk; desktop_shortcut = $Desktop; uninstall_key = $script:UninstallKey })
     return $dst
 }
@@ -2957,6 +3519,7 @@ function Invoke-Uninstall {
     if (-not (Ask-YesNo (T 'uninstallQ') 'Warning')) { Write-Log 'INFO' 'INSTALL' 'Uninstall cancelled by the user'; return }
     Write-Log 'INFO' 'INSTALL' 'Uninstalled (shortcuts and Windows apps entry removed, folder removed after closing)'
     Remove-InstallInfo
+    Set-Startup $false
     $dir = Split-Path -Parent $env:TIMER_EXE
     if ($dir.TrimEnd('\') -ieq $script:InstallDir.TrimEnd('\')) {
         # Only our own folder is removed, after this program has closed
@@ -3000,6 +3563,343 @@ function Update-InstallRow {
 }
 
 # ============================================================
+#  More timers (run at the same time as the main timer)
+# ============================================================
+function Import-Extras($List) {
+    $script:Extras.Clear()
+    $now = Get-Date
+    foreach ($x in @($List)) {
+        if (-not $x) { continue }
+        $end = [DateTime]::MinValue
+        if ($x.ends -is [DateTime]) { $end = $x.ends.ToLocalTime() }
+        elseif (-not [DateTime]::TryParse([string]$x.ends, $script:Inv, [Globalization.DateTimeStyles]::RoundtripKind, [ref]$end)) { continue }
+        else { $end = $end.ToLocalTime() }
+        if ($end -le $now) {
+            Write-Log 'INFO' 'TIMER' 'A timer of More timers ended while Timer was closed' ([ordered]@{ name = [string]$x.name; ended = $end; command_not_run = [string]$x.cmd })
+            continue
+        }
+        [void]$script:Extras.Add([pscustomobject]@{ Name = [string]$x.name; End = $end; Cmd = [string]$x.cmd; Total = [int]$x.total })
+    }
+    if ($script:Extras.Count -gt 0) { Write-Log 'INFO' 'TIMER' 'More timers continue' ([ordered]@{ count = $script:Extras.Count }) }
+    Update-ExtraList
+}
+
+function Add-Extra {
+    $secs = [int]$nudExH.Value * 3600 + [int]$nudExM.Value * 60 + [int]$nudExS.Value
+    if ($secs -le 0) { Show-Info (T 'needTime'); return }
+    $script:ExtraCount++
+    $name = $txtExName.Text.Trim()
+    if (-not $name) { $name = TF 'exDefault' $script:ExtraCount }
+    $x = [pscustomobject]@{ Name = $name; End = (Get-Date).AddSeconds($secs); Cmd = $cmbExCmd.Text.Trim(); Total = $secs }
+    [void]$script:Extras.Add($x)
+    Write-Log 'INFO' 'TIMER' ('START  EXTRA {0} s' -f $secs) ([ordered]@{ run = 0; profile = $name; command = $x.Cmd; ends = $x.End })
+    $txtExName.Text = ''
+    Update-ExtraList
+    Set-KeepAwake ($script:State -ne 'idle')
+    Request-Save
+}
+
+function Remove-Extra {
+    if ($lvExtra.SelectedIndices.Count -eq 0) { return }
+    $i = $lvExtra.SelectedIndices[0]
+    if ($i -ge $script:Extras.Count) { return }
+    $x = $script:Extras[$i]
+    $script:Extras.RemoveAt($i)
+    Write-Log 'INFO' 'TIMER' 'CANCEL' ([ordered]@{ run = 0; mode = 'EXTRA'; profile = $x.Name; left_s = ($x.End - (Get-Date)) })
+    Update-ExtraList
+    Set-KeepAwake ($script:State -ne 'idle')
+    Request-Save
+}
+
+function Update-ExtraList {
+    $lvExtra.BeginUpdate()
+    $lvExtra.Items.Clear()
+    $now = Get-Date
+    foreach ($x in $script:Extras) {
+        $it = New-Object System.Windows.Forms.ListViewItem($x.Name)
+        [void]$it.SubItems.Add((Format-Seconds ([int][Math]::Ceiling(($x.End - $now).TotalSeconds))))
+        [void]$it.SubItems.Add($x.End.ToString('HH:mm'))
+        [void]$it.SubItems.Add($x.Cmd)
+        [void]$lvExtra.Items.Add($it)
+    }
+    $lvExtra.EndUpdate()
+}
+
+function Update-ExtraTimes {
+    # Called by the ticker: ends the timers whose time is up, shows the time left
+    if ($script:Extras.Count -eq 0) { return }
+    $now = Get-Date
+    $done = @($script:Extras | Where-Object { $_.End -le $now })
+    foreach ($x in $done) {
+        $script:Extras.Remove($x)
+        Write-Log 'INFO' 'TIMER' ('DONE   EXTRA {0}' -f $x.Total) ([ordered]@{ run = 0; profile = $x.Name; late_ms = [int]($now - $x.End).TotalMilliseconds; command = $x.Cmd })
+        Play-Alarm
+        $text = TF 'exDone' $x.Name
+        if (@(Split-Commands $x.Cmd | Where-Object { $_ -match '^MSG:' }).Count -eq 0) {
+            if ($chkPopup.Checked) { Show-Popup $text 'Timer' } else { Show-Balloon $text }
+        }
+        Invoke-TimerCommand $x.Cmd
+    }
+    if ($done.Count -gt 0) {
+        Update-ExtraList
+        Set-KeepAwake ($script:State -ne 'idle')
+        Request-Save
+    } elseif ($form.Visible -and $tabs.SelectedTab -eq $tabExtra -and $lvExtra.Items.Count -eq $script:Extras.Count) {
+        for ($i = 0; $i -lt $script:Extras.Count; $i++) {
+            $lvExtra.Items[$i].SubItems[1].Text = Format-Seconds ([int][Math]::Ceiling(($script:Extras[$i].End - $now).TotalSeconds))
+        }
+    }
+}
+
+# ============================================================
+#  Start with Windows, keyboard shortcuts, command line
+# ============================================================
+$script:RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+function Test-Startup {
+    try { return [bool](Get-ItemProperty -Path $script:RunKey).CanOnderTimer } catch { return $false }
+}
+
+function Set-Startup([bool]$On) {
+    try {
+        if ($On) {
+            $cmd = $(if ($env:TIMER_EXE) { '"{0}" /tray' -f $env:TIMER_EXE }
+                     else { 'powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" /tray' -f (Join-Path $script:Root 'Timer.ps1') })
+            [void](New-ItemProperty -Path $script:RunKey -Name 'CanOnderTimer' -Value $cmd -PropertyType String -Force)
+            Write-Log 'INFO' 'APP' 'Starts with Windows' ([ordered]@{ command = $cmd })
+        } elseif (Test-Startup) {
+            Remove-ItemProperty -Path $script:RunKey -Name 'CanOnderTimer' -ErrorAction Ignore
+            Write-Log 'INFO' 'APP' 'Does not start with Windows any more'
+        }
+    } catch { Write-Log 'ERROR' 'APP' 'Start with Windows could not be changed' (Get-ErrorData $_) }
+}
+
+function Test-Hotkeys {
+    # Called by the ticker: Ctrl+Alt+F9 open, Ctrl+Alt+F10 pause, Ctrl+Alt+F11 mini (each press once)
+    if (-not $chkHotkeys.Checked -or -not $script:HasNative) { return }
+    $k = 0
+    try { $k = [TimerApp.Native]::HotkeyDown() } catch { return }
+    if ($k -eq $script:HotkeyLast) { return }
+    $script:HotkeyLast = $k
+    if ($k -eq 0) { return }
+    Write-Log 'INFO' 'UI' 'Keyboard shortcut' ([ordered]@{ key = @('', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10', 'Ctrl+Alt+F11')[$k] })
+    switch ($k) {
+        1 { Show-MainWindow }
+        2 { if ($script:State -ne 'idle') { Switch-Pause } }
+        3 { if ($mini.Visible) { Show-MainWindow } else { Show-Mini -NoActivate } }
+    }
+}
+
+function ConvertTo-Seconds([string]$Text) {
+    # 25 = 25 minutes, 90s, 10m, 1h30m, 45:00 (m:ss), 1:30:00 (h:mm:ss). -1 when it is not a time.
+    $t = ([string]$Text).Trim().ToLower()
+    if ($t -match '^\d+$') { return [int]$t * 60 }
+    if ($t -match '^(\d+):(\d{1,2}):(\d{1,2})$') { return [int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3] }
+    if ($t -match '^(\d+):(\d{1,2})$') { return [int]$Matches[1] * 60 + [int]$Matches[2] }
+    if ($t -ne '' -and $t -match '^(?:(\d+)h)?(?:(\d+)m(?:in)?)?(?:(\d+)s)?$') { return [int]$Matches[1] * 3600 + [int]$Matches[2] * 60 + [int]$Matches[3] }
+    return -1
+}
+
+function ConvertFrom-TimerArgs([string[]]$A) {
+    # Timer.exe /countdown 25m /cmd "shutdown /s /t 60"   /at 23:30   /stopwatch   /pomodoro
+    #           /profile "Name"   /mini   /tray (start hidden in the tray)
+    $r = @{ Mode = ''; Seconds = -1; Clock = ''; Command = $null; Profile = ''; Mini = $false; Tray = $false; Errors = @() }
+    if (-not $A) { return $r }
+    for ($i = 0; $i -lt $A.Count; $i++) {
+        $a = ([string]$A[$i]).ToLower() -replace '^-{1,2}', '/'
+        $next = $(if ($i + 1 -lt $A.Count) { [string]$A[$i + 1] } else { '' })
+        switch ($a) {
+            '/countdown' { $r.Mode = 'COUNTDOWN'; $r.Seconds = ConvertTo-Seconds $next; if ($r.Seconds -le 0) { $r.Errors += "countdown $next" }; $i++ }
+            '/at'        { $r.Mode = 'CLOCK'; $r.Clock = $next; if ($next -notmatch '^\d{1,2}:\d{2}$') { $r.Errors += "at $next" }; $i++ }
+            '/stopwatch' { $r.Mode = 'STOPWATCH' }
+            '/pomodoro'  { $r.Mode = 'POMODORO' }
+            '/cmd'       { $r.Command = $next; $i++ }
+            '/profile'   { $r.Profile = $next; $i++ }
+            '/mini'      { $r.Mini = $true }
+            '/tray'      { $r.Tray = $true }
+            '/uninstall' { }
+            default      { $r.Errors += $A[$i] }
+        }
+    }
+    return $r
+}
+
+function Get-TimerArgs {
+    if ($env:TIMER_EXE) { return @([Environment]::GetCommandLineArgs() | Select-Object -Skip 1) }
+    return $script:ScriptArgs
+}
+
+function Invoke-TimerArgs($R) {
+    if ($R.Errors.Count -gt 0) { Write-Log 'WARN' 'APP' 'Command line not understood' ([ordered]@{ parts = $R.Errors }) }
+    if ($R.Profile) {
+        $p = Find-Profile $R.Profile
+        if ($p) {
+            Update-ProfileList $p.name
+            Use-Profile $p
+            if (-not $R.Mode) { $R.Mode = [string]$p.mode }
+        } else { Write-Log 'WARN' 'APP' 'Profile from the command line not found' ([ordered]@{ name = $R.Profile }) }
+    }
+    if ($R.Mode -eq 'COUNTDOWN' -and $R.Seconds -gt 0) { Set-CountdownValue $R.Seconds }
+    if ($R.Mode -eq 'CLOCK') { Set-ClockValue $R.Clock }
+    if ($null -ne $R.Command) { $cmbCommand.Text = $R.Command }
+    if ($R.Mode -and ($R.Mode -ne 'COUNTDOWN' -or (Get-CountdownSeconds) -gt 0)) {
+        Set-Mode $R.Mode
+        Write-Log 'INFO' 'APP' 'Started from the command line' ([ordered]@{ mode = $R.Mode; seconds = $R.Seconds; clock = $R.Clock; profile = $R.Profile })
+        Start-Timer
+    }
+    if ($R.Mini) { Show-Mini }
+    elseif ($R.Tray) { $form.Hide(); Write-Log 'INFO' 'UI' 'Started in the tray' }
+}
+
+# ============================================================
+#  Report a problem, export / import settings
+# ============================================================
+function New-ProblemReport([switch]$Quiet) {
+    # One zip on the desktop: logs, settings, profiles and the computer information of this start
+    Write-PSErrors
+    $zip = Join-Path ([Environment]::GetFolderPath('Desktop')) ('Timer-report-{0}.zip' -f (Get-Date -Format 'yyyy-MM-dd-HHmmss'))
+    $tmp = Join-Path $env:TEMP ('timer-report-{0}' -f $PID)
+    try {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+        [void](New-Item -ItemType Directory -Path $tmp)
+        $files = @(Get-LogFiles)
+        foreach ($f in $script:HistoryFile, $script:Settings, $script:ProfileFile) { if (Test-Path -LiteralPath $f) { $files += $f } }
+        foreach ($f in $files) { Copy-Item -LiteralPath $f -Destination $tmp }
+        $info = @($script:LogRecent | Where-Object { $_.Contains(" #$($script:SessionId) ") -and ($_ -match ' (APP|ENV) ') } | Select-Object -First 12)
+        [IO.File]::WriteAllLines((Join-Path $tmp 'computer.txt'), [string[]]$info, [Text.Encoding]::UTF8)
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::CreateFromDirectory($tmp, $zip)
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+        Write-Log 'INFO' 'TOOLS' 'Problem report made' ([ordered]@{ file = $zip; files = $files.Count })
+        if ($Quiet) { return $zip }
+        Show-Info (TF 'reportDone' $zip)
+        Start-Process explorer.exe -ArgumentList "/select,`"$zip`""
+    } catch {
+        Write-Log 'ERROR' 'TOOLS' 'Problem report could not be made' (Get-ErrorData $_)
+        Show-Info $_.Exception.Message
+    }
+}
+
+function Export-TimerSettings([string]$Path) {
+    if (-not $Path) {
+        $dlg = New-Object System.Windows.Forms.SaveFileDialog
+        $dlg.Filter = 'Timer (*.json)|*.json'
+        $dlg.FileName = 'Timer-settings-{0}.json' -f (Get-Date -Format 'yyyy-MM-dd')
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $Path = $dlg.FileName
+    }
+    try {
+        $o = [ordered]@{ app = 'Timer by CanOnder'; version = $script:Version; exported = (Get-Date).ToString('s')
+                         settings = (Get-SettingsObject); profiles = @($script:Profiles) }
+        ConvertTo-Json -InputObject $o -Depth 5 | Set-Content -Path $Path -Encoding UTF8
+        Write-Log 'INFO' 'TOOLS' 'Settings exported' ([ordered]@{ file = $Path; profiles = $script:Profiles.Count })
+        Show-Info (TF 'csvSaved' $Path)
+    } catch { Write-Log 'ERROR' 'TOOLS' 'Settings could not be exported' (Get-ErrorData $_); Show-Info $_.Exception.Message }
+}
+
+function Import-TimerSettings([string]$Path) {
+    if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
+    if (-not $Path) {
+        $dlg = New-Object System.Windows.Forms.OpenFileDialog
+        $dlg.Filter = 'Timer (*.json)|*.json'
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $Path = $dlg.FileName
+    }
+    $o = $null
+    try { $o = Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { }
+    if (-not $o -or $o.app -ne 'Timer by CanOnder' -or -not $o.settings) {
+        Write-Log 'WARN' 'TOOLS' 'Not a Timer settings file' ([ordered]@{ file = $Path }); Show-Info (T 'importBad'); return
+    }
+    if (-not (Ask-YesNo (T 'importQ'))) { return }
+    if (Test-Path $script:Settings) { Copy-Item $script:Settings $script:SettingsBak -Force }
+    $script:Profiles.Clear()
+    foreach ($p in @($o.profiles)) { if ($p -and $p.name) { [void]$script:Profiles.Add($p) } }
+    Save-Profiles
+    Update-ProfileList
+    $st = $o.settings
+    Use-Settings $st
+    $codes = @($script:LangNames.Keys)
+    if ($st.lang -and $codes -contains [string]$st.lang) { $cmbLanguage.SelectedIndex = [array]::IndexOf($codes, [string]$st.lang) }
+    if ($null -ne $st.dark) { $chkDark.Checked = [bool]$st.dark }
+    if ($null -ne $st.accent) { $cmbAccent.SelectedIndex = [Math]::Max(0, [Math]::Min(5, [int]$st.accent)) }
+    Save-Settings
+    Write-Log 'INFO' 'TOOLS' 'Settings imported' ([ordered]@{ file = $Path; from_version = [string]$o.version; profiles = $script:Profiles.Count })
+    Show-Info (T 'imported')
+}
+
+# ============================================================
+#  Go back to the previous version / install another version
+# ============================================================
+function Undo-Update {
+    $target = $(if ($env:TIMER_EXE) { $env:TIMER_EXE } else { Join-Path $script:Root 'Timer.ps1' })
+    $old = $target + '.old'
+    if (-not (Test-Path -LiteralPath $old)) { Show-Info (T 'noOld'); return }
+    if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
+    if (-not (Ask-YesNo (TF 'undoQ' $script:Version))) { return }
+    # The version that is left is not offered again by itself
+    $script:SkipVersion = $script:Version
+    Save-Settings
+    Write-Log 'INFO' 'UPDATE' 'Going back to the previous version' ([ordered]@{ from = $script:Version; file = $old })
+    if ($env:TIMER_EXE) {
+        $cmdFile = Join-Path $env:TEMP ('timer_undo_{0}.cmd' -f $PID)
+        $lines = @('@echo off', 'set n=0', ':wait', 'timeout /t 1 /nobreak >nul', 'set /a n+=1',
+            ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $PID),
+            ('move /y "{0}" "{1}" >nul 2>&1' -f $old, $target),
+            ('start "" "{0}"' -f $target), 'del "%~f0"')
+        [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
+        Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
+    } else {
+        Move-Item -LiteralPath $old -Destination $target -Force
+        $bat = Join-Path $script:Root 'Timer.bat'
+        if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
+        else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$target`"" }
+    }
+    $script:ExitReason = 'went back to the previous version'
+    $script:Deleted = $true
+    $form.Close()
+}
+
+function Show-Versions {
+    if ($script:State -ne 'idle') { Show-Info (T 'stopFirst'); return }
+    $btnVersions.Enabled = $false
+    Write-Log 'INFO' 'UPDATE' 'Loading the list of versions'
+    Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases?per_page=50", $null, 10000) {
+        param($json, $err)
+        $btnVersions.Enabled = $true
+        if ($err -or -not $json) { Write-Log 'WARN' 'UPDATE' 'List of versions failed' ([ordered]@{ error = $err }); Show-Info (TF 'updFailed' $err); return }
+        $rels = $json | ConvertFrom-Json
+        $rels = @($rels | Where-Object { $_.tag_name -and -not $_.draft })
+        if ($rels.Count -eq 0) { return }
+        $f = New-Object System.Windows.Forms.Form
+        $f.Text = T 'versions'
+        $f.FormBorderStyle = 'FixedDialog'; $f.MinimizeBox = $false; $f.MaximizeBox = $false
+        $f.StartPosition = 'CenterParent'
+        $f.ClientSize = New-Object System.Drawing.Size((S 400), (S 170))
+        $f.Icon = $script:AppIcon
+        $f.Font = $form.Font
+        $l = New-Control System.Windows.Forms.Label 12 10 376 70 (T 'verText')
+        $c = New-Control System.Windows.Forms.ComboBox 12 86 376 24 $null
+        $c.DropDownStyle = 'DropDownList'
+        foreach ($r in $rels) {
+            $mark = $(if (([string]$r.tag_name).TrimStart('v', 'V') -eq $script:Version) { '  <' } else { '' })
+            [void]$c.Items.Add(('{0}   ({1}){2}' -f $r.name, ([string]$r.published_at).Substring(0, 10), $mark))
+        }
+        $c.SelectedIndex = 0
+        $ok = New-Control System.Windows.Forms.Button 178 124 110 32 (T 'verInstall')
+        $no = New-Control System.Windows.Forms.Button 293 124 95 32 (T 'cancel')
+        $ok.DialogResult = 'OK'; $no.DialogResult = 'Cancel'
+        $f.Controls.AddRange(@($l, $c, $ok, $no))
+        $f.AcceptButton = $ok; $f.CancelButton = $no
+        Set-ControlTheme $f
+        if ($f.ShowDialog($form) -ne 'OK') { return }
+        $rel = $rels[$c.SelectedIndex]
+        $tag = ([string]$rel.tag_name).TrimStart('v', 'V')
+        Write-Log 'INFO' 'UPDATE' 'Other version chosen' ([ordered]@{ tag = $tag; current = $script:Version })
+        Install-Update $rel $tag
+    }
+}
+
+# ============================================================
 #  Window
 # ============================================================
 $iconPath = Join-Path $script:Root 'timer.ico'
@@ -3011,7 +3911,7 @@ elseif ($env:TIMER_EXE -and (Test-Path $env:TIMER_EXE)) {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "Timer $($script:Version) by CanOnder"
-$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 702))
+$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 640))
 $form.AutoScaleMode = 'None'   # sizes are scaled by S
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
@@ -3026,7 +3926,9 @@ $tabStats = New-Object System.Windows.Forms.TabPage
 $tabLog   = New-Object System.Windows.Forms.TabPage
 $tabTools = New-Object System.Windows.Forms.TabPage
 $tabAbout = New-Object System.Windows.Forms.TabPage
-$tabs.TabPages.AddRange(@($tabTimer, $tabStats, $tabLog, $tabTools, $tabAbout))
+$tabExtra = New-Object System.Windows.Forms.TabPage
+$tabs.TabPages.AddRange(@($tabTimer, $tabExtra, $tabStats, $tabLog, $tabTools, $tabAbout))
+foreach ($tp in $tabs.TabPages) { $tp.AutoScroll = $true }
 $form.Controls.Add($tabs)
 
 # ---------- Timer tab ----------
@@ -3053,6 +3955,17 @@ $lblH = New-Control System.Windows.Forms.Label 62 11 60 20 ''
 $lblM = New-Control System.Windows.Forms.Label 182 11 60 20 ''
 $lblS = New-Control System.Windows.Forms.Label 302 11 70 20 ''
 $pnlCountdown.Controls.AddRange(@($nudH, $lblH, $nudM, $lblM, $nudS, $lblS))
+# Quick buttons: set the time with one click
+$script:QuickButtons = @()
+$qx = 5
+foreach ($qm in 5, 10, 25, 60) {
+    $qb = New-Control System.Windows.Forms.Button $qx 44 70 26 ''
+    $qb.Tag = $qm
+    $qb.Add_Click({ Set-CountdownValue ([int]$this.Tag * 60); Write-Log 'DEBUG' 'UI' 'Quick time' ([ordered]@{ minutes = $this.Tag }) })
+    $pnlCountdown.Controls.Add($qb)
+    $script:QuickButtons += $qb
+    $qx += 76
+}
 
 $pnlClock = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
 $dtClock = New-Control System.Windows.Forms.DateTimePicker 5 8 90 24 $null
@@ -3060,6 +3973,17 @@ $dtClock.Format = 'Custom'; $dtClock.CustomFormat = 'HH:mm'; $dtClock.ShowUpDown
 $dtClock.Value = (Get-Date).AddHours(1)
 $lblClockHint = New-Control System.Windows.Forms.Label 105 11 330 40 ''
 $pnlClock.Controls.AddRange(@($dtClock, $lblClockHint))
+# Days for "At a time": Monday ... Sunday (none ticked = the next time it comes)
+$script:DayBoxes = @()
+$dx = 5
+foreach ($dw in 1, 2, 3, 4, 5, 6, 0) {
+    $db = New-Control System.Windows.Forms.CheckBox $dx 58 60 22 ''
+    $db.Tag = $dw
+    $db.Add_CheckedChanged({ Request-Save })
+    $pnlClock.Controls.Add($db)
+    $script:DayBoxes += $db
+    $dx += 61
+}
 
 $pnlPomo = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
 $nudWork   = New-Number 5 38 1 999 25
@@ -3090,7 +4014,18 @@ $btnProcRefresh = New-Control System.Windows.Forms.Button 335 7 100 26 ''
 $lblProcHint = New-Control System.Windows.Forms.Label 5 42 430 40 ''
 $pnlProcess.Controls.AddRange(@($lblProc, $cmbProc, $btnProcRefresh, $lblProcHint))
 
-$grpMode.Controls.AddRange(@($lblMode, $cmbMode, $pnlCountdown, $pnlClock, $pnlPomo, $pnlStopwatch, $pnlProcess))
+# Not used / downloads finish: minutes (and the network speed limit)
+$pnlIdle = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
+$lblIdleMin = New-Control System.Windows.Forms.Label 5 11 75 20 ''
+$nudIdleMin = New-Number 82 8 1 1440 10
+$lblNetKb = New-Control System.Windows.Forms.Label 150 11 95 20 ''
+$nudNetKb = New-Control System.Windows.Forms.NumericUpDown 248 8 70 24 $null
+$nudNetKb.Minimum = 1; $nudNetKb.Maximum = 100000; $nudNetKb.Value = 100
+$lblIdleHint = New-Control System.Windows.Forms.Label 5 40 430 52 ''
+$pnlIdle.Controls.AddRange(@($lblIdleMin, $nudIdleMin, $lblNetKb, $nudNetKb, $lblIdleHint))
+$nudIdleMin.Add_ValueChanged({ Request-Save }); $nudNetKb.Add_ValueChanged({ Request-Save })
+
+$grpMode.Controls.AddRange(@($lblMode, $cmbMode, $pnlCountdown, $pnlClock, $pnlPomo, $pnlStopwatch, $pnlProcess, $pnlIdle))
 
 $lblCommand = New-Control System.Windows.Forms.Label 10 254 455 20 ''
 $lblCommand.AutoEllipsis = $true
@@ -3134,6 +4069,26 @@ $lblKeys = New-Control System.Windows.Forms.Label 10 486 455 40 ''
 $tabTimer.Controls.AddRange(@($btnMini, $lblTime, $lblStatus, $grpMode, $lblCommand, $cmbCommand, $btnHelper,
     $chkSound, $chkBeep, $chkTray, $chkPopup, $grpProfile, $btnStart, $btnPause, $btnLap, $btnCancel, $lblKeys))
 
+# ---------- More timers tab ----------
+$lblExName = New-Control System.Windows.Forms.Label 10 14 90 20 ''
+$txtExName = New-Control System.Windows.Forms.TextBox 100 11 180 24 ''
+$lblExTime = New-Control System.Windows.Forms.Label 10 46 90 20 ''
+$nudExH = New-Number 100 43 0 240 0
+$nudExM = New-Number 165 43 0 59 10
+$nudExS = New-Number 230 43 0 59 0
+$lblExUnits = New-Control System.Windows.Forms.Label 290 46 170 20 'h : m : s'
+$lblExCmd = New-Control System.Windows.Forms.Label 10 78 90 20 ''
+$cmbExCmd = New-Control System.Windows.Forms.ComboBox 100 75 365 24 $null
+$cmbExCmd.DropDownStyle = 'DropDown'
+[void]$cmbExCmd.Items.AddRange(@('MSG: Time is out.', 'shutdown /s /t 60', 'rundll32.exe user32.dll,LockWorkStation', 'start "" "https://www.youtube.com"'))
+$btnExAdd = New-Control System.Windows.Forms.Button 100 108 170 30 ''
+$btnExRemove = New-Control System.Windows.Forms.Button 280 108 120 30 ''
+$lvExtra = New-Control System.Windows.Forms.ListView 10 148 455 300 $null
+$lvExtra.View = 'Details'; $lvExtra.FullRowSelect = $true; $lvExtra.HideSelection = $false; $lvExtra.HeaderStyle = 'Nonclickable'
+[void]$lvExtra.Columns.Add('', (S 150)); [void]$lvExtra.Columns.Add('', (S 80)); [void]$lvExtra.Columns.Add('', (S 60)); [void]$lvExtra.Columns.Add('', (S 140))
+$lblExHint = New-Control System.Windows.Forms.Label 10 456 455 60 ''
+$tabExtra.Controls.AddRange(@($lblExName, $txtExName, $lblExTime, $nudExH, $nudExM, $nudExS, $lblExUnits, $lblExCmd, $cmbExCmd, $btnExAdd, $btnExRemove, $lvExtra, $lblExHint))
+
 # ---------- Statistics tab ----------
 $lblPeriod = New-Control System.Windows.Forms.Label 10 14 80 20 ''
 $cmbPeriod = New-Control System.Windows.Forms.ComboBox 95 11 180 24 $null
@@ -3162,7 +4117,16 @@ $pnlChart = New-Control System.Windows.Forms.Panel 10 244 455 230 $null
 # Double buffering stops flicker while drawing the chart
 $pnlChart.GetType().GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($pnlChart, $true, $null)
 $lblStatsNote = New-Control System.Windows.Forms.Label 10 486 455 34 ''
-$tabStats.Controls.AddRange(@($lblLast7, $pnlChart, $lblStatsNote))
+$cmbChart = New-Control System.Windows.Forms.ComboBox 285 216 180 24 $null
+$cmbChart.DropDownStyle = 'DropDownList'
+$lblSProfiles = New-Control System.Windows.Forms.Label 10 482 300 20 ''
+$lblSProfiles.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+$lvProfiles = New-Control System.Windows.Forms.ListView 10 504 455 120 $null
+$lvProfiles.View = 'Details'; $lvProfiles.FullRowSelect = $true; $lvProfiles.HeaderStyle = 'Nonclickable'
+[void]$lvProfiles.Columns.Add('', (S 255)); [void]$lvProfiles.Columns.Add('', (S 80)); [void]$lvProfiles.Columns.Add('', (S 95))
+$btnCsv = New-Control System.Windows.Forms.Button 10 632 180 30 ''
+$lblStatsNote.Location = New-Object System.Drawing.Point((S 10), (S 670))
+$tabStats.Controls.AddRange(@($lblLast7, $cmbChart, $pnlChart, $lblSProfiles, $lvProfiles, $btnCsv, $lblStatsNote))
 
 # ---------- Log tab ----------
 $lblLogInfo = New-Control System.Windows.Forms.Label 10 10 265 20 ''
@@ -3175,7 +4139,8 @@ $txtLog.Font = New-Object System.Drawing.Font('Consolas', 9)
 $btnLogRefresh = New-Control System.Windows.Forms.Button 10 514 110 30 ''
 $btnLogClear   = New-Control System.Windows.Forms.Button 130 514 120 30 ''
 $btnLogOpen    = New-Control System.Windows.Forms.Button 260 514 160 30 ''
-$tabLog.Controls.AddRange(@($lblLogInfo, $cmbLogFilter, $txtLog, $btnLogRefresh, $btnLogClear, $btnLogOpen))
+$btnReport = New-Control System.Windows.Forms.Button 10 550 200 30 ''
+$tabLog.Controls.AddRange(@($lblLogInfo, $cmbLogFilter, $txtLog, $btnLogRefresh, $btnLogClear, $btnLogOpen, $btnReport))
 
 # ---------- Tools tab ----------
 $script:ToolHelp = @()
@@ -3239,7 +4204,21 @@ $chkClickThrough = New-Control System.Windows.Forms.CheckBox 12 88 430 26 ''
 $chkClickThrough.AutoEllipsis = $true
 $grpMini.Controls.AddRange(@($lblMiniSize, $cmbMiniSize, $lblOpacity, $trkOpacity, $lblOpacityVal, $chkClickThrough))
 $chkClickThrough.BringToFront()
-$tabTools.Controls.AddRange(@($grpSettings, $grpMini))
+$grpMore = New-Control System.Windows.Forms.GroupBox 10 644 455 186 ''
+$chkStartup = New-Control System.Windows.Forms.CheckBox 12 22 430 22 ''
+$chkHotkeys = New-Control System.Windows.Forms.CheckBox 12 46 430 22 ''
+$lblMelody = New-Control System.Windows.Forms.Label 12 78 110 20 ''
+$cmbMelody = New-Control System.Windows.Forms.ComboBox 125 75 180 24 $null
+$cmbMelody.DropDownStyle = 'DropDownList'
+$btnSoundFile = New-Control System.Windows.Forms.Button 312 74 130 26 ''
+$btnExport = New-Control System.Windows.Forms.Button 12 108 212 30 ''
+$btnImport = New-Control System.Windows.Forms.Button 232 108 212 30 ''
+$btnUndoUpdate = New-Control System.Windows.Forms.Button 12 144 212 30 ''
+$btnVersions = New-Control System.Windows.Forms.Button 232 144 212 30 ''
+foreach ($c in $chkStartup, $chkHotkeys, $lblMelody, $btnSoundFile, $btnExport, $btnImport, $btnUndoUpdate, $btnVersions) { $c.AutoEllipsis = $true }
+$grpMore.Controls.AddRange(@($chkStartup, $chkHotkeys, $lblMelody, $cmbMelody, $btnSoundFile, $btnExport, $btnImport, $btnUndoUpdate, $btnVersions))
+$script:SoundFile = ''
+$tabTools.Controls.AddRange(@($grpSettings, $grpMini, $grpMore))
 
 # ---------- About tab ----------
 $txtAbout = New-Control System.Windows.Forms.TextBox 10 10 455 540 ''
@@ -3260,6 +4239,25 @@ function Update-About {
         ('{0}: {1} {2}' -f (T 'aLog'), $logSize, (T 'bytes'))
     ) -join "`r`n"
     $txtAbout.Text = $info + "`r`n`r`n" + (@"
+WHAT'S NEW IN 7.0
+- Added More timers: several countdowns at the same time
+- Added "When the PC is not used" and "When downloads finish" modes
+- Added days for "At a time" (for example only on weekdays)
+- Added quick buttons: 5, 10, 25 and 60 minutes
+- Added a progress bar and the phase to the mini timer
+- Added keyboard shortcuts everywhere (Ctrl+Alt+F9, F10, F11)
+- Added starting Timer with Windows
+- Added the command line: Timer.exe /countdown 25m /cmd "..."
+- Added three alarm sounds and your own sound file
+- Added statistics by profile, a 30-day chart and CSV export
+- Added Report a problem (one zip with the logs)
+- Added export and import of settings and profiles
+- Added going back to the previous version and installing another version
+- Added going back by itself when a new version does not open
+- Added asking to open the installed Timer when a copy is started
+- Fixed long settings pages not fitting on small screens
+- Fixed old profiles losing their sound setting
+
 WHAT'S NEW IN 6.2
 - Fixed "Delete Timer" leaving Timer.exe and the log behind
 - Fixed uninstalling failing when the message stayed open for a few seconds
@@ -3397,7 +4395,22 @@ $miniTime.TextAlign = 'MiddleCenter'
 $miniTime.ForeColor = [System.Drawing.Color]::White
 $miniTime.Font = New-Object System.Drawing.Font('Consolas', 24, [System.Drawing.FontStyle]::Bold)
 $miniTime.Text = '00:00'
+$miniInfo = New-Object System.Windows.Forms.Label
+$miniInfo.Dock = 'Top'
+$miniInfo.TextAlign = 'MiddleCenter'
+$miniInfo.ForeColor = [System.Drawing.Color]::Silver
+$miniInfo.Font = New-Object System.Drawing.Font('Segoe UI', 7.5)
+$miniInfo.AutoEllipsis = $true
+$miniBar = New-Object System.Windows.Forms.Panel
+$miniBar.Dock = 'Bottom'
+$miniBar.Height = [Math]::Max(3, (S 4))
+$miniFill = New-Object System.Windows.Forms.Panel
+$miniFill.Dock = 'Left'
+$miniFill.Width = 0
+$miniBar.Controls.Add($miniFill)
 $mini.Controls.Add($miniTime)
+$mini.Controls.Add($miniInfo)
+$mini.Controls.Add($miniBar)
 $miniMenu   = New-Object System.Windows.Forms.ContextMenuStrip
 $miniOpen   = $miniMenu.Items.Add('Open')
 $miniPause  = $miniMenu.Items.Add('Pause')
@@ -3439,12 +4452,43 @@ function Update-ModePanels {
     $pnlStopwatch.Visible = $mode -eq 'STOPWATCH'
     $pnlProcess.Visible   = $mode -eq 'PROCESS' -or $mode -eq 'PSTART'
     $lblProcHint.Text     = $(if ($mode -eq 'PSTART') { T 'procStartHint' } else { T 'procHint' })
-    $usesCommand = $mode -eq 'COUNTDOWN' -or $mode -eq 'CLOCK' -or $mode -eq 'PROCESS' -or $mode -eq 'PSTART'
+    $pnlIdle.Visible      = $mode -eq 'IDLE' -or $mode -eq 'NETIDLE'
+    $lblNetKb.Visible = $mode -eq 'NETIDLE'; $nudNetKb.Visible = $mode -eq 'NETIDLE'
+    $lblIdleHint.Text     = $(if ($mode -eq 'NETIDLE') { T 'netHint' } else { T 'idleHint' })
+    $usesCommand = @('COUNTDOWN', 'CLOCK', 'PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -contains $mode
     if ($script:State -eq 'idle') {
         $cmbCommand.Enabled = $usesCommand
         $btnHelper.Enabled = $usesCommand
     }
     Update-Buttons
+}
+
+function Get-NetBytes {
+    # Bytes received by all network adapters that are up (not the loopback one)
+    $sum = [int64]0
+    foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($n.OperationalStatus -ne 'Up' -or $n.NetworkInterfaceType -eq 'Loopback') { continue }
+        try { $sum += $n.GetIPv4Statistics().BytesReceived } catch { }
+    }
+    return $sum
+}
+
+function Get-QuietSeconds {
+    # IDLE: seconds without mouse or keyboard. NETIDLE: seconds the network was below the limit.
+    if ($script:RunMode -eq 'IDLE') {
+        if ($script:HasNative) { return [TimerApp.Native]::IdleSeconds() }
+        return 0
+    }
+    $now = Get-Date
+    $bytes = Get-NetBytes
+    if ($script:NetLastBytes -ge 0) {
+        $sec = ($now - $script:NetLastTime).TotalSeconds
+        if ($sec -gt 0) { $script:NetRate = [Math]::Max(0, ($bytes - $script:NetLastBytes) / $sec) }
+        if ($script:NetRate -gt [int]$nudNetKb.Value * 1KB) { $script:NetQuietSince = $now }
+    }
+    $script:NetLastBytes = $bytes
+    $script:NetLastTime = $now
+    return ($now - $script:NetQuietSince).TotalSeconds
 }
 
 function Get-WatchedProcess([string]$Name) {
@@ -3511,11 +4555,16 @@ $pnlChart.Add_Paint({
         $x = (S 10) + $i * $slot + ($slot - $barW) / 2
         if ($bh -gt 0) { $g.FillRectangle($bar, [float]$x, [float]($base - $bh), [float]$barW, [float]$bh) }
         $label = [string]$data[$i].Label
-        $sz = $g.MeasureString($label, $s.Font)
-        $g.DrawString($label, $s.Font, $txt, [float]($x + $barW / 2 - $sz.Width / 2), [float]($base + 4))
-        $vt = [string]$v
-        $sz2 = $g.MeasureString($vt, $s.Font)
-        $g.DrawString($vt, $s.Font, $txt, [float]($x + $barW / 2 - $sz2.Width / 2), [float]($base - $bh - $sz2.Height - 1))
+        if ($label) {
+            $sz = $g.MeasureString($label, $s.Font)
+            $g.DrawString($label, $s.Font, $txt, [float]($x + $barW / 2 - $sz.Width / 2), [float]($base + 4))
+        }
+        # 30 bars are narrow: minutes only above bars that have some
+        if ($n -le 7 -or $v -gt 0) {
+            $vt = [string]$v
+            $sz2 = $g.MeasureString($vt, $s.Font)
+            $g.DrawString($vt, $s.Font, $txt, [float]($x + $barW / 2 - $sz2.Width / 2), [float]($base - $bh - $sz2.Height - 1))
+        }
     }
     $bar.Dispose(); $txt.Dispose(); $pen.Dispose()
 })
@@ -3560,6 +4609,24 @@ $trkVolume.Add_ValueChanged({
     Request-Save
 })
 $btnUpdate.Add_Click({ Test-Update -Manual })
+$btnExAdd.Add_Click({ Add-Extra })
+$btnExRemove.Add_Click({ Remove-Extra })
+$btnCsv.Add_Click({ Export-StatsCsv })
+$cmbChart.Add_SelectedIndexChanged({ if (-not $script:Loading) { Update-Stats; Request-Save } })
+$btnReport.Add_Click({ New-ProblemReport })
+$chkStartup.Add_CheckedChanged({ if (-not $script:Loading) { Set-Startup $chkStartup.Checked } })
+$chkHotkeys.Add_CheckedChanged({ Request-Save })
+$cmbMelody.Add_SelectedIndexChanged({
+    if ($script:Loading) { return }
+    # Own file chosen but none yet: ask for one
+    if ($cmbMelody.SelectedIndex -eq 3 -and -not ($script:SoundFile -and (Test-Path -LiteralPath $script:SoundFile))) { Select-SoundFile; return }
+    $script:Alarm = $null; New-AlarmSound; Play-Alarm; Request-Save
+})
+$btnSoundFile.Add_Click({ Select-SoundFile })
+$btnExport.Add_Click({ Export-TimerSettings })
+$btnImport.Add_Click({ Import-TimerSettings })
+$btnUndoUpdate.Add_Click({ Undo-Update })
+$btnVersions.Add_Click({ Show-Versions })
 
 # Every setting is saved right after it changes
 $saveTimer = New-Object System.Windows.Forms.Timer
@@ -3591,6 +4658,7 @@ $tabs.Add_SelectedIndexChanged({
     if ($tabs.SelectedTab -eq $tabLog) { Update-LogView }
     if ($tabs.SelectedTab -eq $tabStats) { Update-Stats }
     if ($tabs.SelectedTab -eq $tabAbout) { Update-About }
+    if ($tabs.SelectedTab -eq $tabExtra) { Update-ExtraList }
 })
 
 $form.KeyPreview = $true
@@ -3621,6 +4689,8 @@ $ticker.Add_Tick({
     }
     Update-Display
     $script:TickCount++
+    Test-Hotkeys
+    if ($script:TickCount % 5 -eq 0) { Update-ExtraTimes }
     if ($script:TickCount % 10 -eq 0) { Write-PSErrors }
     if ($script:LogDirty -and $form.Visible -and $tabs.SelectedTab -eq $tabLog -and ($now - $script:LogViewAt).TotalMilliseconds -ge 700) { Update-LogView }
 })
@@ -3644,6 +4714,18 @@ $miniTime.Add_MouseUp({
     Request-Save
 })
 $miniTime.Add_DoubleClick({ Show-MainWindow })
+# The info line of the mini timer works like the time (drag, double-click, menu)
+$miniInfo.ContextMenuStrip = $miniMenu
+$miniInfo.Add_MouseDown({ param($s, $e); if ($e.Button -eq 'Left') { $script:Drag = New-Object System.Drawing.Point($e.X, $e.Y) } })
+$miniInfo.Add_MouseMove({
+    param($s, $e)
+    if ($script:Drag -and $e.Button -eq 'Left') {
+        $p = [System.Windows.Forms.Control]::MousePosition
+        $mini.Location = New-Object System.Drawing.Point(($p.X - $script:Drag.X), ($p.Y - $script:Drag.Y))
+    }
+})
+$miniInfo.Add_MouseUp({ $script:Drag = $null; $script:MiniPos = $mini.Location; Request-Save })
+$miniInfo.Add_DoubleClick({ Show-MainWindow })
 $miniOpen.Add_Click({ Show-MainWindow })
 $miniPause.Add_Click({ Switch-Pause })
 $miniCancel.Add_Click({ Stop-Timer })
@@ -3692,6 +4774,19 @@ $form.Add_FormClosing({
     $tray.Dispose()
     $mini.Close()
 })
+
+function Select-SoundFile {
+    $dlg = New-Object System.Windows.Forms.OpenFileDialog
+    $dlg.Filter = 'WAV (*.wav)|*.wav'
+    if ($dlg.ShowDialog() -ne 'OK') {
+        if ($cmbMelody.SelectedIndex -eq 3 -and -not $script:SoundFile) { $script:Loading = $true; $cmbMelody.SelectedIndex = 0; $script:Loading = $false }
+        return
+    }
+    $script:SoundFile = $dlg.FileName
+    Write-Log 'INFO' 'UI' 'Own alarm sound chosen' ([ordered]@{ file = $script:SoundFile })
+    $script:Loading = $true; $cmbMelody.SelectedIndex = 3; $script:Loading = $false
+    $script:Alarm = $null; New-AlarmSound; Play-Alarm; Request-Save
+}
 
 function Invoke-TrimMemory([string]$Why) {
     # Gives memory that is not needed now back to Windows (lower number in Task Manager)
@@ -3778,6 +4873,9 @@ if ($saved) {
         }
     }
 }
+$script:Loading = $true
+$chkStartup.Checked = Test-Startup
+$script:Loading = $false
 # Updated from an older version that was not installed (it already has settings):
 # install it once, with shortcuts, and continue in the installed copy.
 $script:AutoInstall = $env:TIMER_EXE -and $saved -and -not (Test-Installed) -and
@@ -3800,6 +4898,19 @@ $form.Add_Shown({
     $bd = [ordered]@{ exe_until_script_ms = $env:TIMER_HOST_MS }
     foreach ($k in $script:Boot.Keys) { $bd[$k] = $script:Boot[$k] }
     Write-Log 'INFO' 'APP' 'Start times' $bd
+    # An update to this version: it opened, so the update script does not go back
+    $pending = Join-Path $script:Root 'timer.update-pending'
+    if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force -ErrorAction Ignore; Write-Log 'INFO' 'UPDATE' 'New version opened fine' }
+    # The update to a newer version did not open, and the update script came back here
+    $failed = Join-Path $script:Root 'timer.update-failed'
+    if (Test-Path -LiteralPath $failed) {
+        $bad = ([string](Get-Content -LiteralPath $failed -Raw)).Trim()
+        Remove-Item -LiteralPath $failed -Force -ErrorAction Ignore
+        $script:SkipVersion = $bad
+        Save-Settings
+        Write-Log 'WARN' 'UPDATE' 'The new version did not open, went back' ([ordered]@{ failed = $bad; now = $script:Version })
+        Show-Info (TF 'updWentBack' $bad $script:Version)
+    }
     if ($script:AutoInstall) {
         try {
             Write-Log 'INFO' 'INSTALL' 'Automatic install (updated from a copy that was not installed)'
@@ -3816,7 +4927,26 @@ $form.Add_Shown({
             Show-Info (TF 'setupFailed' $_.Exception.Message)
         }
     }
+    # This copy is not the installed one: offer the installed Timer (asked once)
+    $inst = Join-Path $script:InstallDir 'Timer.exe'
+    if ($env:TIMER_EXE -and $env:TIMER_SELFTEST -ne '1' -and $script:AskInstalled -and -not (Test-Installed) -and
+        (Test-Path -LiteralPath $inst) -and ($inst -ine $env:TIMER_EXE)) {
+        $yes = Ask-YesNo (TF 'installedQ' $inst)
+        Write-Log 'INFO' 'INSTALL' 'Installed Timer offered' ([ordered]@{ installed = $inst; open_it = $yes })
+        if ($yes) {
+            Start-Process -FilePath $inst -WorkingDirectory (Split-Path -Parent $inst)
+            $script:ExitReason = 'opened the installed Timer instead'
+            $script:Deleted = $true
+            $form.Close()
+            return
+        }
+        $script:AskInstalled = $false
+    }
     Save-Settings
+    if ($env:TIMER_SELFTEST -ne '1') {
+        $ta = Get-TimerArgs
+        if ($ta.Count -gt 0) { Write-Log 'INFO' 'APP' 'Command line' ([ordered]@{ args = $ta }); Invoke-TimerArgs (ConvertFrom-TimerArgs $ta) }
+    }
     $aw = [Diagnostics.Stopwatch]::StartNew()
     New-AlarmSound
     Write-Log 'DEBUG' 'APP' 'Alarm ready' ([ordered]@{ ms = $aw.ElapsedMilliseconds })

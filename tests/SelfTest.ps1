@@ -67,10 +67,10 @@ function Start-SelfTest {
         @{ Name = 'languages'
            Do = { foreach ($code in @($script:LangNames.Keys)) {
                       Set-Language $code
-                      Assert-Test ([bool](T 'mProcStart') -and $cmbMode.Items.Count -eq 6) "language $code" $null }
+                      Assert-Test ([bool](T 'mProcStart') -and $cmbMode.Items.Count -eq 8) "language $code" $null }
                   Set-Language 'en' } },
         @{ Name = 'tabs'
-           Do = { foreach ($t in $tabStats, $tabLog, $tabTools, $tabAbout, $tabTimer) { $tabs.SelectedTab = $t }
+           Do = { foreach ($t in $tabExtra, $tabStats, $tabLog, $tabTools, $tabAbout, $tabTimer) { $tabs.SelectedTab = $t }
                   Update-Stats
                   Assert-Test ([int]$valTimers.Text -ge 3) 'statistics count the timers' ([ordered]@{ timers = $valTimers.Text }) } },
         @{ Name = 'theme and colors'
@@ -116,6 +116,66 @@ function Start-SelfTest {
                   $trkVolume.Value = 0; Play-Alarm
                   Assert-Test ((Get-LastLogLine 'Alarm off \(volume 0\)') -ne '') 'volume 0 is silent' $null
                   $trkVolume.Value = 35 } },
+        @{ Name = 'quick buttons and days'
+           Do = { Set-Mode 'COUNTDOWN'; $script:QuickButtons[2].PerformClick()
+                  Assert-Test ((Get-CountdownSeconds) -eq 1500) 'quick button sets 25 minutes' $null
+                  Set-ClockDays '1,3'
+                  Assert-Test (((Get-ClockDays) -join ',') -eq '1,3') 'days are kept' $null
+                  Set-ClockDays '' } },
+        @{ Name = 'when the PC is not used'; Timeout = 8
+           Do = { Set-Mode 'IDLE'; $cmbCommand.Text = ''; Start-Timer; $script:IdleNeed = 1 }
+           Until = { $script:State -eq 'idle' }
+           Check = { Assert-Test ((Get-LastLogLine 'TIMER    IDLE ') -ne '') 'not used found' $null } },
+        @{ Name = 'when downloads finish'; Timeout = 8
+           Do = { Set-Mode 'NETIDLE'; $nudNetKb.Value = 100000; $cmbCommand.Text = ''; Start-Timer; $script:IdleNeed = 1 }
+           Until = { $script:State -eq 'idle' }
+           Check = { Assert-Test ((Get-LastLogLine 'TIMER    NETIDLE ') -ne '') 'quiet network found' $null; $nudNetKb.Value = 100 } },
+        @{ Name = 'more timers'; Timeout = 8
+           Do = { $txtExName.Text = 'Tea'; $nudExH.Value = 0; $nudExM.Value = 0; $nudExS.Value = 1; $cmbExCmd.Text = 'MSG: tea'
+                  Add-Extra; Assert-Test ($script:Extras.Count -eq 1 -and $script:AwakeOn) 'more timer runs and keeps the PC awake' $null }
+           Until = { $script:Extras.Count -eq 0 }
+           Check = { Assert-Test ((Get-LastLogLine 'DONE   EXTRA 1 .*profile=Tea') -ne '') 'more timer ends' $null
+                     Assert-Test (-not $script:AwakeOn) 'PC may sleep after the more timer' $null } },
+        @{ Name = 'mini timer progress'
+           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 30; $cmbMiniSize.SelectedIndex = 1; Start-Timer; Show-Mini; Update-MiniInfo
+                  Assert-Test ($miniBar.Visible -and $miniInfo.Visible) 'mini shows bar and info' $null
+                  Show-MainWindow; Stop-Timer } },
+        @{ Name = 'command line'; Timeout = 6
+           Do = { Invoke-TimerArgs (ConvertFrom-TimerArgs @('/countdown', '1s', '/cmd', '')) }
+           Until = { $script:State -eq 'idle' }
+           Check = { Assert-Test ((Get-LastLogLine 'Started from the command line') -ne '') 'command line starts a timer' $null } },
+        @{ Name = 'statistics by profile and 30 days'
+           Do = { $cmbPeriod.SelectedIndex = 3; $cmbChart.SelectedIndex = 1; Update-Stats
+                  Assert-Test ($lvProfiles.Items.Count -ge 1 -and $script:ChartData.Count -eq 30) 'profiles list and 30-day chart' ([ordered]@{ rows = $lvProfiles.Items.Count })
+                  $cmbChart.SelectedIndex = 0; $cmbPeriod.SelectedIndex = 0 } },
+        @{ Name = 'alarm sounds'
+           Do = { for ($i = 0; $i -lt 3; $i++) { $cmbMelody.SelectedIndex = $i; Assert-Test ($null -ne $script:Alarm) "alarm sound $i" $null }
+                  $cmbMelody.SelectedIndex = 0 } },
+        @{ Name = 'start with Windows and shortcuts'
+           Do = { Set-Startup $true; Assert-Test (Test-Startup) 'start with Windows on' $null
+                  Set-Startup $false; Assert-Test (-not (Test-Startup)) 'start with Windows off' $null
+                  $chkHotkeys.Checked = $true; Test-Hotkeys; $chkHotkeys.Checked = $false } },
+        @{ Name = 'export and import'
+           Do = { $f = Join-Path $script:Root 'export-test.json'
+                  Export-TimerSettings $f
+                  Assert-Test (Test-Path $f) 'settings exported' $null
+                  $before = $script:Profiles.Count
+                  Import-TimerSettings $f
+                  Assert-Test ($script:Profiles.Count -eq $before) 'settings imported' $null
+                  Remove-Item $f } },
+        @{ Name = 'report a problem'
+           Do = { $z = New-ProblemReport -Quiet
+                  Assert-Test ($z -and (Test-Path -LiteralPath $z)) 'report zip made' ([ordered]@{ file = $z })
+                  if ($z) { Remove-Item -LiteralPath $z -ErrorAction Ignore } } },
+        @{ Name = 'go back without an old version'
+           Do = { Undo-Update; Assert-Test (-not $script:Deleted) 'no old version: Timer stays open' $null } },
+        @{ Name = 'list of versions'; Timeout = 25
+           Do = { $script:TestWeb = $null
+                  Start-Background $script:WebWork @("https://api.github.com/repos/$($script:Repo)/releases?per_page=5", $null, 20000) {
+                      param($r, $e) $script:TestWeb = @{ R = $r; E = $e } } }
+           Until = { $null -ne $script:TestWeb }
+           Check = { $rels = $script:TestWeb.R | ConvertFrom-Json; $rels = @($rels)
+                     Assert-Test ($rels.Count -ge 1) 'versions listed' ([ordered]@{ count = $rels.Count; error = $script:TestWeb.E }) } },
         @{ Name = 'clean-up after closing'
            Do = { $d = Join-Path $script:Root 'cleanup-test'
                   [void](New-Item -ItemType Directory -Path $d -Force)
