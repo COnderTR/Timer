@@ -3,7 +3,7 @@
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
 Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
 
-**Current version: 7.1**
+**Current version: 8.0**
 
 ## Download
 
@@ -26,7 +26,9 @@ click **More info** and then **Run anyway**.
 - Dark theme, accent colors, alarm melody
 - Several commands in a row (`;;`), game mode (no message boxes in full-screen apps)
 - Automatic updates: Timer checks the GitHub releases at start and can update itself
-- Languages: English, Türkçe, Deutsch (beta), Русский (beta), 简体中文 (beta)
+- Snooze button, +1 / -1 minute while running, a warning before the end, repeating alarm
+- `SPEAK:` command that reads a text aloud, window on top, today's time and streak in Statistics
+- Languages: English, Türkçe, Deutsch (beta), Русский (beta), 简体中文 (beta), Español (beta), Français (beta)
 
 ## Requirements
 

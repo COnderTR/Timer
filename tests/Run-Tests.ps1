@@ -8,7 +8,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$to
 if ($errors) { $errors | ForEach-Object { Write-Host "Syntax error, line $($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
 
 $want = 'Format-LogValue', 'Get-StatEntry', 'Split-Commands', 'Format-Seconds', 'Format-Span', 'Format-Duration', 'Test-LogFilter',
-    'Get-NextClockTime', 'ConvertTo-Seconds', 'ConvertFrom-TimerArgs', 'Get-WhatsNewSince', 'Get-ReleaseNotes', 'Get-PreviousVersion'
+    'Get-NextClockTime', 'ConvertTo-Seconds', 'ConvertFrom-TimerArgs', 'Get-WhatsNewSince', 'Get-ReleaseNotes', 'Get-PreviousVersion', 'Get-Streak'
 $found = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
 foreach ($f in $found) { . ([scriptblock]::Create($f.Extent.Text)) }
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -61,6 +61,16 @@ Test-Equal (Get-StatEntry 'garbage') $null 'garbage line'
 Test-Equal (@(Split-Commands 'MSG: a ;; LOOP').Count) 2 'two commands'
 Test-Equal ((Split-Commands 'MSG: a ;; LOOP')[1]) 'LOOP' 'second command trimmed'
 Test-Equal (@(Split-Commands ' ;; ').Count) 0 'empty parts dropped'
+Test-Equal ((Split-Commands 'SPEAK: hello ;; MSG: a')[0]) 'SPEAK: hello' 'SPEAK command kept as it is'
+
+# ---------- streak of days
+$today = New-Object DateTime(2026, 12, 8, 15, 0, 0)
+Test-Equal (Get-Streak @() $today) 0 'streak: no results'
+Test-Equal (Get-Streak @($today.AddHours(-2)) $today) 1 'streak: only today'
+Test-Equal (Get-Streak @($today, $today.AddDays(-1), $today.AddDays(-2), $today.AddDays(-4)) $today) 3 'streak: stops at a missing day'
+Test-Equal (Get-Streak @($today.AddDays(-1), $today.AddDays(-2)) $today) 2 'streak: today not done yet still counts until yesterday'
+Test-Equal (Get-Streak @($today.AddDays(-2)) $today) 0 'streak: broken yesterday'
+Test-Equal (Get-Streak @($today, $today, $today.AddMinutes(-30)) $today) 1 'streak: several results on one day count once'
 
 # ---------- time formats
 Test-Equal (Format-Seconds 65) '01:05' 'minutes and seconds'

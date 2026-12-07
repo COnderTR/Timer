@@ -180,6 +180,42 @@ function Start-SelfTest {
                      Assert-Test ($n -match 'Timer 7\.0' -and $n -match 'Timer 6\.2') 'notes of all versions in between' ([ordered]@{ chars = $n.Length })
                      $w = Get-WhatsNewSince $script:WhatsNew '4.2' $script:Version
                      Assert-Test ($w -match "IN 4\.3" -and $w -notmatch "IN 4\.2\s" -and $w -notmatch 'CREDITS') 'what is new since 4.2' ([ordered]@{ chars = $w.Length }) } },
+        @{ Name = 'add and remove time'
+           Do = { Set-Mode 'COUNTDOWN'; Set-CountdownValue 30; $cmbCommand.Text = ''; Start-Timer
+                  $e0 = $script:EndTime; $t0 = $script:Total
+                  Add-TimerTime 60
+                  Assert-Test ([Math]::Abs(($script:EndTime - $e0).TotalSeconds - 60) -lt 0.01 -and $script:Total -eq $t0 + 60) '+1 minute moves the end' ([ordered]@{ total = $script:Total })
+                  Add-TimerTime -60; Add-TimerTime -3600
+                  Assert-Test ([Math]::Abs(($script:EndTime - $e0).TotalSeconds) -lt 0.01) '-1 minute, and never below one second' ([ordered]@{ ends = $script:EndTime })
+                  Switch-Pause; $l0 = $script:Left.TotalSeconds; Add-TimerTime 60
+                  Assert-Test ([Math]::Abs($script:Left.TotalSeconds - $l0 - 60) -lt 0.01) '+1 minute while paused' $null
+                  Assert-Test $btnAddMin.Visible '+1 button shows while a countdown runs' $null
+                  Stop-Timer
+                  Assert-Test (-not $btnAddMin.Visible) '+1 button hides after the timer' $null } },
+        @{ Name = 'warning before the end'; Timeout = 6
+           Do = { $nudWarn.Value = 1; Set-CountdownValue 61; $cmbCommand.Text = ''; Start-Timer }
+           Until = { $script:WarnDone }
+           Check = { Stop-Timer; $nudWarn.Value = 0
+                     Assert-Test ((Get-LastLogLine 'Warning before the end') -ne '') 'warning shown before the end' $null } },
+        @{ Name = 'snooze'
+           Do = { $n0 = $script:Extras.Count
+                  Add-SnoozeTimer 'self test'
+                  $x = $script:Extras[$script:Extras.Count - 1]
+                  Assert-Test ($script:Extras.Count -eq $n0 + 1 -and $x.Cmd -eq 'MSG: self test' -and $x.Total -eq [int]$nudSnooze.Value * 60) 'snooze adds a timer' ([ordered]@{ cmd = $x.Cmd; total = $x.Total })
+                  $script:Extras.RemoveAt($script:Extras.Count - 1); Update-ExtraList; Set-KeepAwake ($script:State -ne 'idle')
+                  $before = @([System.Windows.Forms.Application]::OpenForms).Count
+                  Show-Popup 'self test' 'Timer' -Snooze
+                  $forms = @([System.Windows.Forms.Application]::OpenForms)
+                  $pf = $forms[$forms.Count - 1]
+                  Assert-Test ($forms.Count -eq $before + 1 -and $pf.Controls.Count -eq 3) 'message box has a snooze button' ([ordered]@{ controls = $pf.Controls.Count })
+                  $pf.Close() } },
+        @{ Name = 'repeat alarm and window on top'
+           Do = { $chkRepeat.Checked = $true; Play-Alarm -Repeat; Stop-AlarmLoop 'self-test'
+                  Assert-Test (-not $script:AlarmLooping) 'repeated alarm stops' $null
+                  $chkRepeat.Checked = $false
+                  $chkTop.Checked = $true; Assert-Test $form.TopMost 'window on top' $null
+                  $chkTop.Checked = $false; Assert-Test (-not $form.TopMost) 'window not on top' $null
+                  Update-Stats; Assert-Test ([bool]$lblStreak.Text) 'today and streak shown' ([ordered]@{ text = $lblStreak.Text }) } },
         @{ Name = 'clean-up after closing'
            Do = { $d = Join-Path $script:Root 'cleanup-test'
                   [void](New-Item -ItemType Directory -Path $d -Force)

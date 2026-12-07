@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 7.1 by CanOnder - PowerShell version
+#  Timer 8.0 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -345,8 +345,8 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '7.1'
-$script:VersionDate = '07/12/2026'
+$script:Version     = '8.0'
+$script:VersionDate = '08/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
 $script:LogFile     = Join-Path $script:Root 'timer.log'
@@ -389,6 +389,10 @@ $script:LogWrites    = 0
 $script:ErrSeen      = @{}
 $script:RunId        = 0
 $script:LoopCount    = 0
+$script:WarnDone     = $false              # 'Warn before the end' was shown for this phase
+$script:EndedAt      = [DateTime]::MinValue  # when the last timer stopped (Start ignores a click right after)
+$script:AlarmLooping = $false
+$script:Speech       = $null
 $script:PhaseStart   = [DateTime]::MinValue
 $script:ExitReason   = ''
 $script:LastSaved    = $null
@@ -629,8 +633,8 @@ function Write-SessionInfo {
 # ============================================================
 #  Languages. English is the base: a missing key falls back to it.
 # ============================================================
-$script:LangNames = [ordered]@{ en = 'English'; tr = 'Türkçe'; de = 'Deutsch (BETA)'; ru = 'Русский (BETA)'; zh = '简体中文 (BETA)' }
-$script:LangCulture = @{ en = 'en-US'; tr = 'tr-TR'; de = 'de-DE'; ru = 'ru-RU'; zh = 'zh-CN' }
+$script:LangNames = [ordered]@{ en = 'English'; tr = 'Türkçe'; de = 'Deutsch (BETA)'; ru = 'Русский (BETA)'; zh = '简体中文 (BETA)'; es = 'Español (BETA)'; fr = 'Français (BETA)' }
+$script:LangCulture = @{ en = 'en-US'; tr = 'tr-TR'; de = 'de-DE'; ru = 'ru-RU'; zh = 'zh-CN'; es = 'es-ES'; fr = 'fr-FR' }
 
 $script:Lang = @{
 en = @{
@@ -817,6 +821,20 @@ en = @{
     uninstalled = 'Timer was uninstalled.'
     closeTimerFirst = 'Timer is open. Close it first, then try again.'
     cmdTip = "Several commands: put ;; between them.`nExample: MSG: Done ;; shutdown /s /t 60`nLOOP starts the timer again."
+    addMin = '+1 min'; subMin = '-1 min'
+    snooze = 'Snooze {0} min'; snoozeName = 'Snooze'
+    warnLeft = '{0} min left - {1}'
+    grpAlerts = 'Alerts and window'
+    warnBefore = 'Warn before the end (min):'
+    warnTip = '0 = off. A notification shows this many minutes before the end.'
+    snoozeMin = 'Snooze button (min):'
+    snoozeTip = '0 = no snooze button in the message box.'
+    chkTop = 'Keep the Timer window on top'
+    chkRepeat = 'Repeat the alarm until the message is closed (up to 1 min)'
+    todayStreak = 'Today: {0}   Streak: {1} days'
+    hSpeak = 'Speak a text'; defSpeak = 'Time is up.'
+    speakTip = 'SPEAK: text reads the text aloud.'
+    keysTime = '+ / - = one minute more / less (Countdown and Pomodoro).'
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -1002,6 +1020,20 @@ tr = @{
     uninstalled = 'Timer kaldırıldı.'
     closeTimerFirst = 'Timer açık. Önce onu kapat, sonra tekrar dene.'
     cmdTip = "Birden fazla komut: aralarına ;; koy.`nÖrnek: MSG: Bitti ;; shutdown /s /t 60`nLOOP zamanlayıcıyı yeniden başlatır."
+    addMin = '+1 dk'; subMin = '-1 dk'
+    snooze = '{0} dk ertele'; snoozeName = 'Ertele'
+    warnLeft = '{0} dk kaldı - {1}'
+    grpAlerts = 'Uyarılar ve pencere'
+    warnBefore = 'Bitmeden önce uyar (dk):'
+    warnTip = '0 = kapalı. Bitişten bu kadar dakika önce bildirim çıkar.'
+    snoozeMin = 'Erteleme düğmesi (dk):'
+    snoozeTip = '0 = mesaj kutusunda erteleme düğmesi olmaz.'
+    chkTop = 'Timer penceresi hep üstte kalsın'
+    chkRepeat = 'Mesaj kapanana kadar alarmı tekrarla (en fazla 1 dk)'
+    todayStreak = 'Bugün: {0}   Seri: {1} gün'
+    hSpeak = 'Yazıyı sesli oku'; defSpeak = 'Süre doldu.'
+    speakTip = 'SPEAK: yazı, yazıyı sesli okur.'
+    keysTime = '+ / - = bir dakika fazla / az (Geri sayım ve Pomodoro).'
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -1187,6 +1219,20 @@ de = @{
     uninstalled = 'Timer wurde deinstalliert.'
     closeTimerFirst = 'Timer ist geöffnet. Schließe ihn zuerst und versuche es erneut.'
     cmdTip = "Mehrere Befehle: ;; dazwischen setzen.`nBeispiel: MSG: Fertig ;; shutdown /s /t 60`nLOOP startet den Timer erneut."
+    addMin = '+1 Min'; subMin = '-1 Min'
+    snooze = '{0} Min schlummern'; snoozeName = 'Schlummern'
+    warnLeft = 'Noch {0} Min - {1}'
+    grpAlerts = 'Hinweise und Fenster'
+    warnBefore = 'Vor dem Ende warnen (Min):'
+    warnTip = '0 = aus. So viele Minuten vor dem Ende erscheint ein Hinweis.'
+    snoozeMin = 'Schlummertaste (Min):'
+    snoozeTip = '0 = keine Schlummertaste im Meldungsfenster.'
+    chkTop = 'Timer-Fenster immer im Vordergrund'
+    chkRepeat = 'Alarm wiederholen, bis die Meldung geschlossen wird (max. 1 Min)'
+    todayStreak = 'Heute: {0}   Serie: {1} Tage'
+    hSpeak = 'Text vorlesen'; defSpeak = 'Die Zeit ist um.'
+    speakTip = 'SPEAK: Text liest den Text vor.'
+    keysTime = '+ / - = eine Minute mehr / weniger (Countdown und Pomodoro).'
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -1372,6 +1418,20 @@ ru = @{
     uninstalled = 'Timer удалён.'
     closeTimerFirst = 'Timer открыт. Сначала закройте его и попробуйте снова.'
     cmdTip = "Несколько команд: ставьте между ними ;;.`nПример: MSG: Готово ;; shutdown /s /t 60`nLOOP запускает таймер заново."
+    addMin = '+1 мин'; subMin = '-1 мин'
+    snooze = 'Отложить на {0} мин'; snoozeName = 'Отложено'
+    warnLeft = 'Осталось {0} мин - {1}'
+    grpAlerts = 'Уведомления и окно'
+    warnBefore = 'Предупредить до конца (мин):'
+    warnTip = '0 = выкл. Уведомление появится за столько минут до конца.'
+    snoozeMin = 'Кнопка «Отложить» (мин):'
+    snoozeTip = '0 = без кнопки «Отложить» в окне сообщения.'
+    chkTop = 'Окно Timer поверх всех окон'
+    chkRepeat = 'Повторять сигнал, пока сообщение не закрыто (до 1 мин)'
+    todayStreak = 'Сегодня: {0}   Серия: {1} дн.'
+    hSpeak = 'Прочитать текст вслух'; defSpeak = 'Время вышло.'
+    speakTip = 'SPEAK: текст — читает текст вслух.'
+    keysTime = '+ / - = на минуту больше / меньше (обратный отсчёт и Pomodoro).'
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -1557,6 +1617,418 @@ zh = @{
     uninstalled = 'Timer 已卸载。'
     closeTimerFirst = 'Timer 已打开。请先关闭它，然后重试。'
     cmdTip = "多个命令：在它们之间加 ;;。`n示例：MSG: 完成 ;; shutdown /s /t 60`nLOOP 会重新开始计时。"
+    addMin = '+1 分钟'; subMin = '-1 分钟'
+    snooze = '{0} 分钟后再提醒'; snoozeName = '稍后提醒'
+    warnLeft = '还剩 {0} 分钟 - {1}'
+    grpAlerts = '提醒和窗口'
+    warnBefore = '结束前提醒（分钟）：'
+    warnTip = '0 = 关闭。在结束前这么多分钟显示通知。'
+    snoozeMin = '稍后提醒按钮（分钟）：'
+    snoozeTip = '0 = 消息框中没有稍后提醒按钮。'
+    chkTop = 'Timer 窗口始终置顶'
+    chkRepeat = '重复闹铃直到关闭消息（最多 1 分钟）'
+    todayStreak = '今天：{0}   连续：{1} 天'
+    hSpeak = '朗读文字'; defSpeak = '时间到。'
+    speakTip = 'SPEAK: 文字 会朗读这段文字。'
+    keysTime = '+ / - = 多一分钟 / 少一分钟（倒计时和番茄钟）。'
+}
+es = @{
+    tabTimer = 'Temporizador'; tabStats = 'Estadísticas'; tabLog = 'Registro'; tabAbout = 'Acerca de'
+    ready = 'Listo.'; mode = 'Modo:'
+    mCountdown = 'Cuenta atrás'; mClock = 'A una hora'; mPomo = 'Pomodoro'; mStopwatch = 'Cronómetro'; mProcess = 'Cuando se cierre un programa'
+    hours = 'horas'; minutes = 'minutos'; seconds = 'segundos'
+    clockHint = 'Se ejecuta a esta hora (mañana si ya ha pasado)'
+    pWork = 'Trabajo (min)'; pBreak = 'Pausa (min)'; pLong = 'Pausa larga'; pRounds = 'Rondas (0 = sin fin)'
+    lapItem = 'Vuelta {0}    {1}    (+{2})'
+    procLabel = 'Programa:'; procRefresh = 'Actualizar'
+    procHint = 'Timer espera a que este programa se cierre y luego ejecuta el comando.'
+    mProcStart = 'Cuando se inicie un programa'
+    procStartHint = 'Timer espera a que este programa se inicie (una copia nueva) y luego ejecuta el comando.'
+    procStartWaiting = 'Esperando a que se inicie {0}'
+    endPStartCmd = '{0} se ha iniciado. Ejecutando el comando.'; endPStartNo = '{0} se ha iniciado. Timer detenido.'
+    chkAwake = 'Mantener el PC despierto mientras funciona un temporizador'
+    minShort = '{0} min'
+    daysTip = 'Marca días para que solo se ejecute esos días. Sin días marcados: la próxima vez que llegue.'
+    mIdle = 'Cuando el PC no se use'
+    mNetIdle = 'Cuando terminen las descargas'
+    idleMin = 'Minutos:'
+    netKb = 'Menos de KB/s:'
+    idleHint = 'Timer espera a que el ratón y el teclado no se usen durante estos minutos y luego ejecuta el comando.'
+    netHint = 'Inícialo durante una descarga. Timer espera a que la red vaya más lenta que esto durante estos minutos y luego ejecuta el comando.'
+    idleWaiting = 'Esperando {0} min sin uso'
+    netWaiting = 'Esperando {0} min de red tranquila'
+    endIdleCmd = 'El PC no se usó durante {0} min. Ejecutando el comando.'
+    endIdleNo = 'El PC no se usó durante {0} min. Timer detenido.'
+    endNetCmd = 'La red estuvo tranquila durante {0} min. Ejecutando el comando.'
+    endNetNo = 'La red estuvo tranquila durante {0} min. Timer detenido.'
+    tabExtra = 'Más temporizadores'
+    exName = 'Nombre:'
+    exTime = 'Tiempo:'
+    exCmd = 'Comando:'
+    exAdd = 'Añadir e iniciar'
+    exRemove = 'Quitar'
+    exHint = 'Estos temporizadores funcionan a la vez que el principal. Cuando uno termina, muestra un mensaje y ejecuta su comando. Siguen después de volver a abrir Timer.'
+    colName = 'Nombre'
+    colLeft = 'Queda'
+    colEnds = 'Termina'
+    colCmd = 'Comando'
+    exDone = '{0}: se acabó el tiempo.'
+    exDefault = 'Temporizador {0}'
+    last30 = 'Últimos 30 días'
+    chart7 = 'Gráfico: últimos 7 días'
+    chart30 = 'Gráfico: últimos 30 días'
+    sProfiles = 'Por perfil'
+    colProfile = 'Perfil'
+    colTimers = 'Temporizadores'
+    colTime = 'Tiempo'
+    noProfile = '(sin perfil)'
+    exportCsv = 'Exportar a CSV'
+    csvSaved = "Guardado:`n{0}"
+    report = 'Informar de un problema'
+    reportDone = "Se guardó un archivo para el informe en tu escritorio:`n{0}`n`nEnvíalo a quien te ayude con Timer."
+    grpMore = 'Más'
+    chkStartup = 'Iniciar Timer con Windows (en la bandeja)'
+    chkHotkeys = 'Atajos en todas partes: Ctrl+Alt+F9 abrir, F10 pausa, F11 mini'
+    melody = 'Sonido de alarma:'
+    mel1 = 'Melodía'
+    mel2 = 'Suave'
+    mel3 = 'Campanas'
+    melFile = 'Archivo de sonido propio'
+    soundFile = 'Elegir archivo...'
+    export = 'Exportar ajustes'
+    import = 'Importar ajustes'
+    importQ = '¿Reemplazar tus ajustes y perfiles por los de este archivo?'
+    imported = 'Ajustes y perfiles importados.'
+    importBad = 'Este archivo no es un archivo de ajustes de Timer.'
+    undoUpdate = 'Volver a la versión anterior'
+    undoQ = '¿Volver de {0} a la versión anterior? Timer se cierra y abre la versión antigua.'
+    noOld = 'No hay ninguna versión anterior a la que volver. Se guarda después de cada actualización.'
+    versions = 'Instalar otra versión...'
+    verText = 'Elige la versión que quieres instalar. Timer se cierra y la abre. (Una versión antigua puede ofrecer de nuevo la más reciente: di No o desactiva las actualizaciones.)'
+    verInstall = 'Instalar'
+    updWentBack = 'La versión {0} no se inició, así que Timer volvió a {1}. No se volverá a ofrecer por sí sola.'
+    installedQ = "Timer también está instalado en este PC:`n{0}`n`n¿Abrir el Timer instalado en lugar de esta copia?"
+    volume = 'Volumen de alarma:'
+    chkWake = 'Despertar el PC cuando se acabe el tiempo'
+    wakeTip = 'Solo funciona si los temporizadores de reactivación están permitidos en las opciones de energía de Windows. No desde la hibernación ni con el PC apagado.'
+    cmdLabel = 'Comando al acabarse el tiempo (vacío = solo avisar):'; cmdHelper = 'Ayuda CMD...'
+    chkTray = 'Minimizar a la bandeja (segundo plano)'; chkPopup = 'Mensaje al acabarse el tiempo'
+    grpProfile = 'Perfiles'; profChoose = '(elige un perfil)'; saveAs = 'Guardar como...'; delete = 'Eliminar'
+    start = 'Iniciar'; pause = 'Pausa'; resume = 'Seguir'; lap = 'Vuelta'; cancel = 'Cancelar'; stop = 'Parar'; mini = 'Mini'
+    keys = "Teclas: P = pausa / seguir, L = vuelta, Esc = cancelar.`nMini: ventana pequeña siempre encima. Doble clic para volver."
+    logRefresh = 'Actualizar'; logClear = 'Borrar registro'; logOpen = 'Abrir en el Bloc de notas'
+    logInfo = 'Lo más reciente primero. Tamaño: {0} bytes'; logEmpty = 'El registro está vacío.'
+    lfAll = 'Todo'; lfNoDebug = 'Sin detalles'; lfTimers = 'Solo temporizadores'; lfWarn = 'Solo problemas'
+    abort = 'Cancelar apagado'; abortHelp = 'Detiene un apagado o reinicio que inició un temporizador.'
+    restore = 'Restaurar ajustes'; restoreHelp = 'Vuelve a los ajustes que usabas antes del último inicio.'
+    folder = 'Abrir carpeta'; folderHelp = 'Abre la carpeta donde están Timer y sus archivos.'
+    del = 'Eliminar Timer'; delHelp = 'Elimina Timer, los ajustes, los perfiles y el registro. No se puede deshacer.'
+    language = 'Idioma:'; dark = 'Tema oscuro'
+    period = 'Periodo:'; thisWeek = 'Esta semana'; thisMonth = 'Este mes'; allTime = 'Siempre'
+    sTimers = 'Temporizadores completados'; sTimerTime = 'Tiempo de temporizador'; sPomo = 'Rondas Pomodoro'
+    sFocus = 'Concentración (Pomodoro)'; sSw = 'Tiempo de cronómetro'; sCancel = 'Temporizadores cancelados'
+    statsNote = 'Se cuenta a partir del registro. Al borrar el registro se reinician las estadísticas.'
+    trayOpen = 'Abrir Timer'; trayCancel = 'Cancelar temporizador'; trayExit = 'Salir'
+    cancelQ = '¿Cancelar el temporizador?'; cancelled = 'Cancelado.'
+    paused = 'EN PAUSA'
+    countdownLabel = 'Cuenta atrás'; untilLabel = 'Hasta las {0}'
+    pomoWork = 'TRABAJO'; pomoBreak = 'PAUSA'; pomoLong = 'PAUSA LARGA'
+    pomoLabel = 'Pomodoro - {0} {1}   (hechas: {2})'
+    pomoFinished = 'Pomodoro terminado. Rondas de trabajo completadas: {0}'
+    pomoShort = 'Ronda de trabajo hecha. Toma una pausa corta.'; pomoLongMsg = 'Buen trabajo. Toma una pausa larga.'
+    breakOver = 'Se acabó la pausa. A trabajar.'
+    swRunning = 'Cronómetro'; swStopped = 'Cronómetro parado: {0}'
+    procWaiting = 'Esperando a que se cierre {0}'; procNotRunning = '{0} no se está ejecutando. Inicia el programa primero.'
+    procEnter = 'Elige o escribe el nombre de un programa.'
+    needTime = 'Pon un tiempo mayor que 0 segundos.'
+    runningClose = 'Hay un temporizador en marcha. ¿Cerrar de todos modos?'; stopFirst = 'Detén primero el temporizador.'
+    noBackup = 'Todavía no hay copia de ajustes anteriores.'; restoreQ = '¿Restaurar los ajustes anteriores?'
+    restored = 'Ajustes anteriores restaurados.'
+    profName = 'Nombre del perfil:'; saveProfile = 'Guardar perfil'; overwriteQ = "¿Sobrescribir el perfil '{0}'?"
+    deleteProfQ = "¿Eliminar el perfil '{0}'?"; profSaved = 'Perfil guardado: {0}'; profLoaded = 'Perfil cargado: {0}'
+    profNo = 'Los ajustes de Pomodoro y Cronómetro se guardan solos. Los perfiles son para los otros modos.'
+    shutCancelled = 'Apagado programado cancelado.'; noShutdown = 'No había ningún apagado programado.'
+    clearLogQ = '¿Borrar todo el registro?'
+    deleteQ = "Esto elimina Timer de esta carpeta:`n{0}`n`nEl programa, tus ajustes, tus perfiles y el registro desaparecerán. Esta acción no se puede deshacer.`n`n¿Seguro?"
+    deleted = "Vale... Timer se ha eliminado. :'("
+    trayBalloon = 'Timer sigue funcionando aquí. Haz doble clic en este icono para abrirlo.'
+    helperTitle = 'Ayuda CMD'; helperQ = '¿Qué debe pasar cuando se acabe el tiempo?'
+    hLink = 'Abrir un enlace'; hFile = 'Ejecutar un archivo'; hKill = 'Cerrar un programa'; hLoop = 'Reiniciar el temporizador (bucle)'
+    hSleep = 'Suspender'; hPower = 'Apagar / reiniciar'; hMsg = 'Mensaje'; hLock = 'Bloquear el PC'
+    browse = 'Examinar...'; pShut = 'Apagar'; pRestart = 'Reiniciar'; pLogout = 'Cerrar sesión'; extraSec = 's extra:'
+    useCmd = 'Usar comando'; errLink = 'Escribe un enlace.'; errFile = 'Archivo no encontrado.'; errProc = 'Escribe el nombre de un programa.'
+    defMsg = 'Se acabó el tiempo.'; ok = 'Aceptar'
+    aInfo = 'INFORMACIÓN DE TIMER'; aVersion = 'Versión actual'; aVDate = 'Fecha de la versión'
+    aPDate = 'Fecha de publicación del programa'; aUser = 'Usuario actual'; aFolder = 'Carpeta de Timer'
+    aProfiles = 'Perfiles'; aLog = 'Tamaño del registro'; bytes = 'bytes'
+    tabTools = 'Ajustes'
+    grpSettings = 'General'
+    chkSound = 'Melodía de alarma al acabarse el tiempo'
+    lapHint = 'Pulsa Vuelta (L) para guardar una vuelta.'
+    endTimeCmd = 'Se acabó el tiempo. Ejecutando el comando.'
+    endTimeNo = 'Se acabó el tiempo. Timer detenido.'
+    endClockCmd = 'Son las {0}. Ejecutando el comando.'
+    endClockNo = 'Son las {0}. Timer detenido.'
+    endProcCmd = '{0} se ha cerrado. Ejecutando el comando.'
+    endProcNo = '{0} se ha cerrado. Timer detenido.'
+    endLoop = 'Se acabó el tiempo. Empezando de nuevo.'
+    chkBeep = 'Tiempo en rojo los últimos 10 segundos'
+    chkUpdates = 'Buscar actualizaciones al iniciar'
+    btnUpdate = 'Buscar actualizaciones ahora'
+    updHead = "Timer {0} está disponible. Tienes la {1}.`nNovedades desde tu versión:"
+    updNow = 'Actualizar ahora'; updLater = 'Ahora no'
+    newTitle = 'Novedades'
+    newHead = "Timer se actualizó de {0} a {1}.`nTodo lo nuevo desde la {0}:"
+    updLatest = 'Tienes la última versión ({0}).'
+    updFailed = "No se pudo buscar actualizaciones.`n`n{0}"
+    updDownloading = 'Descargando Timer {0}...'
+    updNoFile = 'No se encontró el archivo de actualización en la versión publicada.'
+    updBadHash = 'El archivo descargado no coincide con la versión publicada (SHA-256). No se instaló.'
+    hAppend = 'Añadir después del comando actual (;;)'
+    chkGame = 'Modo juego: sin mensajes en juegos a pantalla completa'
+    gameTip = "Solo cuenta la pantalla completa real (exclusiva).`nLa pantalla completa en ventana o sin bordes no cuenta."
+    accent = 'Color de acento:'
+    acTeal = 'Verde azulado'
+    acBlue = 'Azul'
+    acGreen = 'Verde'
+    acOrange = 'Naranja'
+    acPink = 'Rosa'
+    acPurple = 'Morado'
+    grpMini = 'Modo mini'
+    miniSize = 'Tamaño:'
+    sizeS = 'Pequeño'
+    sizeM = 'Mediano'
+    sizeL = 'Grande'
+    miniOpacity = 'Opacidad:'
+    miniClick = 'Clic a través (abre Timer desde el icono de la bandeja)'
+    install = 'Instalar Timer'
+    installHelp = 'Añade Timer al menú Inicio y a las aplicaciones de Windows, donde se puede desinstalar.'
+    installed = 'Instalado'
+    installedHelp = 'Timer está instalado en {0}'
+    installExeOnly = 'Solo se puede instalar Timer.exe.'
+    setupTitle = 'Instalación de Timer'
+    setupText = "¿Instalar Timer {0} para este usuario?`n`nCarpeta: {1}"
+    setupDesktop = 'Crear un acceso directo en el escritorio'
+    setupInstall = 'Instalar'
+    setupDone = 'Timer está instalado. Lo encontrarás en el menú Inicio.'
+    setupFailed = "La instalación falló.`n`n{0}"
+    uninstallQ = "¿Desinstalar Timer?`n`nSe eliminarán el programa, tus ajustes, tus perfiles y el registro."
+    uninstalled = 'Timer se ha desinstalado.'
+    closeTimerFirst = 'Timer está abierto. Ciérralo primero y vuelve a intentarlo.'
+    cmdTip = "Varios comandos: pon ;; entre ellos.`nEjemplo: MSG: Hecho ;; shutdown /s /t 60`nLOOP vuelve a iniciar el temporizador."
+    addMin = '+1 min'; subMin = '-1 min'
+    snooze = 'Posponer {0} min'; snoozeName = 'Pospuesto'
+    warnLeft = 'Quedan {0} min - {1}'
+    grpAlerts = 'Avisos y ventana'
+    warnBefore = 'Avisar antes del final (min):'
+    warnTip = '0 = desactivado. Aparece un aviso estos minutos antes del final.'
+    snoozeMin = 'Botón posponer (min):'
+    snoozeTip = '0 = sin botón posponer en el mensaje.'
+    chkTop = 'Ventana de Timer siempre encima'
+    chkRepeat = 'Repetir la alarma hasta cerrar el mensaje (máx. 1 min)'
+    todayStreak = 'Hoy: {0}   Racha: {1} días'
+    hSpeak = 'Leer un texto en voz alta'; defSpeak = 'Se acabó el tiempo.'
+    speakTip = 'SPEAK: texto lee el texto en voz alta.'
+    keysTime = '+ / - = un minuto más / menos (Cuenta atrás y Pomodoro).'
+}
+fr = @{
+    tabTimer = 'Minuteur'; tabStats = 'Statistiques'; tabLog = 'Journal'; tabAbout = 'À propos'
+    ready = 'Prêt.'; mode = 'Mode :'
+    mCountdown = 'Compte à rebours'; mClock = 'À une heure'; mPomo = 'Pomodoro'; mStopwatch = 'Chronomètre'; mProcess = 'Quand un programme se ferme'
+    hours = 'heures'; minutes = 'minutes'; seconds = 'secondes'
+    clockHint = 'S’exécute à cette heure (demain si elle est passée)'
+    pWork = 'Travail (min)'; pBreak = 'Pause (min)'; pLong = 'Longue pause'; pRounds = 'Tours (0 = sans fin)'
+    lapItem = 'Tour {0}    {1}    (+{2})'
+    procLabel = 'Programme :'; procRefresh = 'Actualiser'
+    procHint = 'Timer attend que ce programme se ferme, puis exécute la commande.'
+    mProcStart = 'Quand un programme démarre'
+    procStartHint = 'Timer attend que ce programme démarre (une nouvelle copie), puis exécute la commande.'
+    procStartWaiting = 'En attente du démarrage de {0}'
+    endPStartCmd = '{0} a démarré. Exécution de la commande.'; endPStartNo = '{0} a démarré. Timer arrêté.'
+    chkAwake = 'Garder le PC éveillé pendant qu’un minuteur tourne'
+    minShort = '{0} min'
+    daysTip = 'Coche des jours pour n’exécuter que ces jours-là. Aucun jour coché : la prochaine fois que l’heure arrive.'
+    mIdle = 'Quand le PC n’est pas utilisé'
+    mNetIdle = 'Quand les téléchargements sont finis'
+    idleMin = 'Minutes :'
+    netKb = 'Sous Ko/s :'
+    idleHint = 'Timer attend que la souris et le clavier ne soient pas utilisés pendant ces minutes, puis exécute la commande.'
+    netHint = 'Lance-le pendant un téléchargement. Timer attend que le réseau soit plus lent que cela pendant ces minutes, puis exécute la commande.'
+    idleWaiting = 'En attente de {0} min sans utilisation'
+    netWaiting = 'En attente de {0} min de réseau calme'
+    endIdleCmd = 'Le PC n’a pas été utilisé pendant {0} min. Exécution de la commande.'
+    endIdleNo = 'Le PC n’a pas été utilisé pendant {0} min. Timer arrêté.'
+    endNetCmd = 'Le réseau est resté calme pendant {0} min. Exécution de la commande.'
+    endNetNo = 'Le réseau est resté calme pendant {0} min. Timer arrêté.'
+    tabExtra = 'Autres minuteurs'
+    exName = 'Nom :'
+    exTime = 'Durée :'
+    exCmd = 'Commande :'
+    exAdd = 'Ajouter et démarrer'
+    exRemove = 'Retirer'
+    exHint = 'Ces minuteurs tournent en même temps que le minuteur principal. Quand l’un se termine, il affiche un message et exécute sa commande. Ils continuent après la réouverture de Timer.'
+    colName = 'Nom'
+    colLeft = 'Reste'
+    colEnds = 'Fin'
+    colCmd = 'Commande'
+    exDone = '{0} : le temps est écoulé.'
+    exDefault = 'Minuteur {0}'
+    last30 = '30 derniers jours'
+    chart7 = 'Graphique : 7 derniers jours'
+    chart30 = 'Graphique : 30 derniers jours'
+    sProfiles = 'Par profil'
+    colProfile = 'Profil'
+    colTimers = 'Minuteurs'
+    colTime = 'Durée'
+    noProfile = '(sans profil)'
+    exportCsv = 'Exporter en CSV'
+    csvSaved = "Enregistré :`n{0}"
+    report = 'Signaler un problème'
+    reportDone = "Un fichier pour le rapport a été enregistré sur ton bureau :`n{0}`n`nEnvoie-le à la personne qui t’aide avec Timer."
+    grpMore = 'Plus'
+    chkStartup = 'Démarrer Timer avec Windows (zone de notification)'
+    chkHotkeys = 'Raccourcis partout : Ctrl+Alt+F9 ouvrir, F10 pause, F11 mini'
+    melody = 'Son d’alarme :'
+    mel1 = 'Mélodie'
+    mel2 = 'Doux'
+    mel3 = 'Cloches'
+    melFile = 'Fichier son personnel'
+    soundFile = 'Choisir un fichier...'
+    export = 'Exporter les réglages'
+    import = 'Importer les réglages'
+    importQ = 'Remplacer tes réglages et profils par ceux de ce fichier ?'
+    imported = 'Réglages et profils importés.'
+    importBad = 'Ce fichier n’est pas un fichier de réglages de Timer.'
+    undoUpdate = 'Revenir à la version précédente'
+    undoQ = 'Revenir de {0} à la version d’avant ? Timer se ferme et ouvre l’ancienne version.'
+    noOld = 'Il n’y a pas de version précédente. Elle est gardée après chaque mise à jour.'
+    versions = 'Installer une autre version...'
+    verText = 'Choisis la version à installer. Timer se ferme et l’ouvre. (Une ancienne version peut proposer à nouveau la plus récente : réponds Non ou désactive les mises à jour.)'
+    verInstall = 'Installer'
+    updWentBack = 'La version {0} n’a pas démarré, Timer est donc revenu à la {1}. Elle ne sera plus proposée d’elle-même.'
+    installedQ = "Timer est aussi installé sur ce PC :`n{0}`n`nOuvrir le Timer installé au lieu de cette copie ?"
+    volume = 'Volume de l’alarme :'
+    chkWake = 'Réveiller le PC quand le temps est écoulé'
+    wakeTip = 'Ne fonctionne que si les minuteurs de réveil sont autorisés dans les options d’alimentation de Windows. Pas depuis la veille prolongée ni PC éteint.'
+    cmdLabel = 'Commande à la fin du temps (vide = seulement prévenir) :'; cmdHelper = 'Aide CMD...'
+    chkTray = 'Réduire dans la zone de notification'; chkPopup = 'Message à la fin du temps'
+    grpProfile = 'Profils'; profChoose = '(choisir un profil)'; saveAs = 'Enregistrer sous...'; delete = 'Supprimer'
+    start = 'Démarrer'; pause = 'Pause'; resume = 'Reprendre'; lap = 'Tour'; cancel = 'Annuler'; stop = 'Arrêter'; mini = 'Mini'
+    keys = "Touches : P = pause / reprendre, L = tour, Échap = annuler.`nMini : petite fenêtre au premier plan. Double-clic pour revenir."
+    logRefresh = 'Actualiser'; logClear = 'Effacer le journal'; logOpen = 'Ouvrir dans le Bloc-notes'
+    logInfo = 'Plus récent en premier. Taille : {0} octets'; logEmpty = 'Le journal est vide.'
+    lfAll = 'Tout'; lfNoDebug = 'Sans détails'; lfTimers = 'Minuteurs seulement'; lfWarn = 'Problèmes seulement'
+    abort = 'Annuler l’arrêt'; abortHelp = 'Stoppe un arrêt ou un redémarrage lancé par un minuteur.'
+    restore = 'Restaurer les réglages'; restoreHelp = 'Revient aux réglages utilisés avant le dernier démarrage.'
+    folder = 'Ouvrir le dossier'; folderHelp = 'Ouvre le dossier où se trouvent Timer et ses fichiers.'
+    del = 'Supprimer Timer'; delHelp = 'Supprime Timer, les réglages, les profils et le journal. Irréversible.'
+    language = 'Langue :'; dark = 'Thème sombre'
+    period = 'Période :'; thisWeek = 'Cette semaine'; thisMonth = 'Ce mois-ci'; allTime = 'Depuis toujours'
+    sTimers = 'Minuteurs terminés'; sTimerTime = 'Durée des minuteurs'; sPomo = 'Tours Pomodoro'
+    sFocus = 'Concentration (Pomodoro)'; sSw = 'Durée du chronomètre'; sCancel = 'Minuteurs annulés'
+    statsNote = 'Compté à partir du journal. Effacer le journal remet les statistiques à zéro.'
+    trayOpen = 'Ouvrir Timer'; trayCancel = 'Annuler le minuteur'; trayExit = 'Quitter'
+    cancelQ = 'Annuler le minuteur ?'; cancelled = 'Annulé.'
+    paused = 'EN PAUSE'
+    countdownLabel = 'Compte à rebours'; untilLabel = 'Jusqu’à {0}'
+    pomoWork = 'TRAVAIL'; pomoBreak = 'PAUSE'; pomoLong = 'LONGUE PAUSE'
+    pomoLabel = 'Pomodoro - {0} {1}   (faits : {2})'
+    pomoFinished = 'Pomodoro terminé. Tours de travail faits : {0}'
+    pomoShort = 'Tour de travail fini. Fais une courte pause.'; pomoLongMsg = 'Beau travail. Fais une longue pause.'
+    breakOver = 'La pause est finie. Au travail.'
+    swRunning = 'Chronomètre'; swStopped = 'Chronomètre arrêté : {0}'
+    procWaiting = 'En attente de la fermeture de {0}'; procNotRunning = '{0} ne tourne pas. Lance d’abord le programme.'
+    procEnter = 'Choisis ou tape le nom d’un programme.'
+    needTime = 'Indique une durée supérieure à 0 seconde.'
+    runningClose = 'Un minuteur tourne. Fermer quand même ?'; stopFirst = 'Arrête d’abord le minuteur.'
+    noBackup = 'Il n’y a pas encore de sauvegarde des anciens réglages.'; restoreQ = 'Restaurer les réglages précédents ?'
+    restored = 'Réglages précédents restaurés.'
+    profName = 'Nom du profil :'; saveProfile = 'Enregistrer le profil'; overwriteQ = "Remplacer le profil '{0}' ?"
+    deleteProfQ = "Supprimer le profil '{0}' ?"; profSaved = 'Profil enregistré : {0}'; profLoaded = 'Profil chargé : {0}'
+    profNo = 'Les réglages Pomodoro et Chronomètre sont enregistrés automatiquement. Les profils servent aux autres modes.'
+    shutCancelled = 'Arrêt programmé annulé.'; noShutdown = 'Aucun arrêt n’était programmé.'
+    clearLogQ = 'Effacer tout le journal ?'
+    deleteQ = "Ceci supprime Timer de ce dossier :`n{0}`n`nLe programme, tes réglages, tes profils et le journal disparaîtront. Cette action est irréversible.`n`nEn es-tu sûr ?"
+    deleted = "Bon... Timer est supprimé. :'("
+    trayBalloon = 'Timer tourne toujours ici. Double-clique sur cette icône pour l’ouvrir.'
+    helperTitle = 'Aide CMD'; helperQ = 'Que doit-il se passer à la fin du temps ?'
+    hLink = 'Ouvrir un lien'; hFile = 'Lancer un fichier'; hKill = 'Fermer un programme'; hLoop = 'Relancer le minuteur (boucle)'
+    hSleep = 'Mise en veille'; hPower = 'Arrêter / redémarrer'; hMsg = 'Message'; hLock = 'Verrouiller le PC'
+    browse = 'Parcourir...'; pShut = 'Arrêter'; pRestart = 'Redémarrer'; pLogout = 'Se déconnecter'; extraSec = 's en plus :'
+    useCmd = 'Utiliser la commande'; errLink = 'Saisis un lien.'; errFile = 'Fichier introuvable.'; errProc = 'Saisis un nom de programme.'
+    defMsg = 'Le temps est écoulé.'; ok = 'OK'
+    aInfo = 'INFORMATIONS SUR TIMER'; aVersion = 'Version actuelle'; aVDate = 'Date de la version'
+    aPDate = 'Date de sortie du programme'; aUser = 'Utilisateur actuel'; aFolder = 'Dossier de Timer'
+    aProfiles = 'Profils'; aLog = 'Taille du journal'; bytes = 'octets'
+    tabTools = 'Réglages'
+    grpSettings = 'Général'
+    chkSound = 'Mélodie d’alarme à la fin du temps'
+    lapHint = 'Appuie sur Tour (L) pour enregistrer un tour.'
+    endTimeCmd = 'Le temps est écoulé. Exécution de la commande.'
+    endTimeNo = 'Le temps est écoulé. Timer arrêté.'
+    endClockCmd = 'Il est {0}. Exécution de la commande.'
+    endClockNo = 'Il est {0}. Timer arrêté.'
+    endProcCmd = '{0} s’est fermé. Exécution de la commande.'
+    endProcNo = '{0} s’est fermé. Timer arrêté.'
+    endLoop = 'Le temps est écoulé. On recommence.'
+    chkBeep = 'Temps en rouge les 10 dernières secondes'
+    chkUpdates = 'Chercher les mises à jour au démarrage'
+    btnUpdate = 'Chercher les mises à jour maintenant'
+    updHead = "Timer {0} est disponible. Tu as la {1}.`nNouveautés depuis ta version :"
+    updNow = 'Mettre à jour'; updLater = 'Plus tard'
+    newTitle = 'Nouveautés'
+    newHead = "Timer est passé de la {0} à la {1}.`nTout ce qui est nouveau depuis la {0} :"
+    updLatest = 'Tu as la dernière version ({0}).'
+    updFailed = "Impossible de chercher les mises à jour.`n`n{0}"
+    updDownloading = 'Téléchargement de Timer {0}...'
+    updNoFile = 'Le fichier de mise à jour est introuvable dans la publication.'
+    updBadHash = 'Le fichier téléchargé ne correspond pas à la publication (SHA-256). Il n’a pas été installé.'
+    hAppend = 'Ajouter après la commande actuelle (;;)'
+    chkGame = 'Mode jeu : pas de messages dans les jeux en plein écran'
+    gameTip = "Seul le vrai plein écran (exclusif) compte.`nLe plein écran fenêtré ou sans bordure ne compte pas."
+    accent = 'Couleur d’accent :'
+    acTeal = 'Sarcelle'
+    acBlue = 'Bleu'
+    acGreen = 'Vert'
+    acOrange = 'Orange'
+    acPink = 'Rose'
+    acPurple = 'Violet'
+    grpMini = 'Mode mini'
+    miniSize = 'Taille :'
+    sizeS = 'Petite'
+    sizeM = 'Moyenne'
+    sizeL = 'Grande'
+    miniOpacity = 'Opacité :'
+    miniClick = 'Clic au travers (ouvrir Timer depuis l’icône de notification)'
+    install = 'Installer Timer'
+    installHelp = 'Ajoute Timer au menu Démarrer et aux applications Windows, où il peut être désinstallé.'
+    installed = 'Installé'
+    installedHelp = 'Timer est installé dans {0}'
+    installExeOnly = 'Seul Timer.exe peut être installé.'
+    setupTitle = 'Installation de Timer'
+    setupText = "Installer Timer {0} pour cet utilisateur ?`n`nDossier : {1}"
+    setupDesktop = 'Créer un raccourci sur le bureau'
+    setupInstall = 'Installer'
+    setupDone = 'Timer est installé. Tu le trouveras dans le menu Démarrer.'
+    setupFailed = "L’installation a échoué.`n`n{0}"
+    uninstallQ = "Désinstaller Timer ?`n`nLe programme, tes réglages, tes profils et le journal seront supprimés."
+    uninstalled = 'Timer a été désinstallé.'
+    closeTimerFirst = 'Timer est ouvert. Ferme-le d’abord, puis réessaie.'
+    cmdTip = "Plusieurs commandes : mets ;; entre elles.`nExemple : MSG: Fini ;; shutdown /s /t 60`nLOOP relance le minuteur."
+    addMin = '+1 min'; subMin = '-1 min'
+    snooze = 'Rappel dans {0} min'; snoozeName = 'Rappel'
+    warnLeft = 'Encore {0} min - {1}'
+    grpAlerts = 'Alertes et fenêtre'
+    warnBefore = 'Prévenir avant la fin (min) :'
+    warnTip = '0 = désactivé. Une notification s’affiche ce nombre de minutes avant la fin.'
+    snoozeMin = 'Bouton de rappel (min) :'
+    snoozeTip = '0 = pas de bouton de rappel dans le message.'
+    chkTop = 'Garder la fenêtre de Timer au premier plan'
+    chkRepeat = 'Répéter l’alarme jusqu’à la fermeture du message (1 min max.)'
+    todayStreak = 'Aujourd’hui : {0}   Série : {1} jours'
+    hSpeak = 'Lire un texte à voix haute'; defSpeak = 'Le temps est écoulé.'
+    speakTip = 'SPEAK: texte lit le texte à voix haute.'
+    keysTime = '+ / - = une minute de plus / de moins (Compte à rebours et Pomodoro).'
 }
 }
 
@@ -1648,17 +2120,35 @@ function New-AlarmSound {
     }
 }
 
-function Play-Alarm {
+function Play-Alarm([switch]$Repeat) {
     if (-not $chkSound.Checked) { Write-Log 'DEBUG' 'UI' 'Alarm off (sound unchecked)'; return }
     if ($trkVolume.Value -eq 0) { Write-Log 'DEBUG' 'UI' 'Alarm off (volume 0)'; return }
     New-AlarmSound
     if ($script:Alarm) {
-        try { $script:Alarm.Play(); Write-Log 'DEBUG' 'UI' 'Alarm played' }
+        try {
+            # Settings > Repeat the alarm: plays until the message box is closed, at most 1 minute
+            if ($Repeat -and $chkRepeat.Checked) {
+                $script:Alarm.PlayLooping()
+                $script:AlarmLooping = $true
+                $alarmStop.Stop(); $alarmStop.Start()
+                Write-Log 'DEBUG' 'UI' 'Alarm played again and again until the message is closed'
+            } else {
+                $script:Alarm.Play(); Write-Log 'DEBUG' 'UI' 'Alarm played'
+            }
+        }
         catch { Write-Log 'WARN' 'UI' 'Alarm could not play' (Get-ErrorData $_) }
     } else {
         [System.Media.SystemSounds]::Exclamation.Play()
         Write-Log 'DEBUG' 'UI' 'Windows sound played instead of the melody'
     }
+}
+
+function Stop-AlarmLoop([string]$Why) {
+    if (-not $script:AlarmLooping) { return }
+    $script:AlarmLooping = $false
+    $alarmStop.Stop()
+    try { if ($script:Alarm) { $script:Alarm.Stop() } } catch { }
+    Write-Log 'DEBUG' 'UI' 'Repeated alarm stopped' ([ordered]@{ why = $Why })
 }
 
 function Format-Seconds([int]$Seconds) {
@@ -1713,10 +2203,12 @@ function Test-GameMode([string]$Why = '') {
     return $on
 }
 
-function Show-Popup([string]$Text, [string]$Title = 'Timer') {
+function Show-Popup([string]$Text, [string]$Title = 'Timer', [switch]$Snooze) {
     # A small window on top of everything. It does not stop the timer.
     # In game mode during a full-screen app: no message box, the mini timer shows instead.
     if (Test-GameMode 'message box') {
+        # No box to close in the game: the alarm plays only once
+        if ($script:AlarmLooping) { Stop-AlarmLoop 'game mode'; try { $script:Alarm.Play() } catch { } }
         Write-Log 'INFO' 'UI' 'Message box replaced by the mini timer (game mode)' ([ordered]@{ title = $Title; text = $Text })
         $lblStatus.Text = $Text
         if (-not $mini.Visible) { Show-Mini -NoActivate }
@@ -1735,10 +2227,59 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
     $b.SetBounds((S 140), (S 106), (S 100), (S 32))
     $b.Add_Click({ $this.FindForm().Close() })
     $p.Controls.AddRange(@($l, $b))
+    # Snooze: the same message again after a few minutes (as one of More timers)
+    $mins = [int]$nudSnooze.Value
+    if ($Snooze -and $mins -gt 0) {
+        $b.SetBounds((S 60), (S 106), (S 110), (S 32))
+        $z = New-Object System.Windows.Forms.Button
+        $z.Text = TF 'snooze' $mins
+        $z.AutoEllipsis = $true
+        $z.Tag = $Text
+        $z.SetBounds((S 180), (S 106), (S 140), (S 32))
+        $z.Add_Click({ Add-SnoozeTimer ([string]$this.Tag); $this.FindForm().Close() })
+        $p.Controls.Add($z)
+    }
     $p.AcceptButton = $b
+    $p.Add_FormClosed({ Stop-AlarmLoop 'message closed'; $this.Dispose() })
     Set-ControlTheme $p
     $p.Show()
     $p.Activate()
+}
+
+function Add-SnoozeTimer([string]$Text) {
+    $mins = [Math]::Max(1, [int]$nudSnooze.Value)
+    $secs = $mins * 60
+    if (-not $Text) { $Text = T 'defMsg' }
+    $x = [pscustomobject]@{ Name = (T 'snoozeName'); End = (Get-Date).AddSeconds($secs); Cmd = 'MSG: ' + $Text; Total = $secs }
+    [void]$script:Extras.Add($x)
+    Write-Log 'INFO' 'TIMER' ('START  EXTRA {0} s' -f $secs) ([ordered]@{ run = 0; profile = $x.Name; command = $x.Cmd; ends = $x.End; snooze = $true })
+    Update-ExtraList
+    Set-KeepAwake ($script:State -ne 'idle')
+    Request-Save
+}
+
+function Get-Streak([DateTime[]]$Dates, [DateTime]$Today) {
+    # Days in a row with at least one result, ending today (or yesterday when today has none yet)
+    $set = @{}
+    foreach ($d in $Dates) { $set[$d.Date] = $true }
+    $day = $Today.Date
+    if (-not $set.ContainsKey($day)) { $day = $day.AddDays(-1) }
+    $n = 0
+    while ($set.ContainsKey($day)) { $n++; $day = $day.AddDays(-1) }
+    return $n
+}
+
+function Invoke-Speak([string]$Text) {
+    # SPEAK: text - Windows reads the text aloud (does not wait)
+    if (-not $Text) { return }
+    try {
+        if (-not $script:Speech) {
+            Add-Type -AssemblyName System.Speech
+            $script:Speech = New-Object System.Speech.Synthesis.SpeechSynthesizer
+        }
+        $script:Speech.Volume = [Math]::Max(10, [int]$trkVolume.Value)
+        [void]$script:Speech.SpeakAsync($Text)
+    } catch { Write-Log 'WARN' 'CMD' 'The text could not be spoken' (Get-ErrorData $_) }
 }
 
 function Split-Commands([string]$Command) {
@@ -1755,7 +2296,10 @@ function Invoke-TimerCommand([string]$Command) {
         $n++
         if ($part -match '^MSG:\s*(.*)$') {
             Write-Log 'INFO' 'CMD' 'Part is a message' ([ordered]@{ part = $n; of = $parts.Count; text = $Matches[1] })
-            Show-Popup $Matches[1] 'Timer'
+            Show-Popup $Matches[1] 'Timer' -Snooze
+        } elseif ($part -match '^SPEAK:\s*(.*)$') {
+            Write-Log 'INFO' 'CMD' 'Part is a text to speak' ([ordered]@{ part = $n; of = $parts.Count; text = $Matches[1] })
+            Invoke-Speak $Matches[1]
         } elseif ($part -eq 'LOOP') {
             Write-Log 'DEBUG' 'CMD' 'Part is LOOP (the timer starts again)' ([ordered]@{ part = $n; of = $parts.Count })
         } else {
@@ -1934,11 +2478,17 @@ function Set-Language([string]$Code) {
     $lblProc.Text = T 'procLabel'; $btnProcRefresh.Text = T 'procRefresh'
     $lblProcHint.Text = $(if ((Get-Mode) -eq 'PSTART') { T 'procStartHint' } else { T 'procHint' })
     $lblCommand.Text = T 'cmdLabel'; $btnHelper.Text = T 'cmdHelper'
-    $tips.SetToolTip($cmbCommand, (T 'cmdTip')); $tips.SetToolTip($lblCommand, (T 'cmdTip'))
+    $cmdTip = (T 'cmdTip') + "`n" + (T 'speakTip')
+    $tips.SetToolTip($cmbCommand, $cmdTip); $tips.SetToolTip($lblCommand, $cmdTip)
     $chkSound.Text = T 'chkSound'; $chkBeep.Text = T 'chkBeep'; $chkTray.Text = T 'chkTray'; $chkPopup.Text = T 'chkPopup'
     $grpProfile.Text = T 'grpProfile'; $btnSaveProfile.Text = T 'saveAs'; $btnDelProfile.Text = T 'delete'
     $btnStart.Text = T 'start'; $btnLap.Text = T 'lap'; $btnMini.Text = T 'mini'
-    $lblKeys.Text = T 'keys'
+    $lblKeys.Text = (T 'keys') + "`n" + (T 'keysTime')
+    $btnAddMin.Text = T 'addMin'
+    $grpAlerts.Text = T 'grpAlerts'; $chkTop.Text = T 'chkTop'; $chkRepeat.Text = T 'chkRepeat'
+    $lblWarn.Text = T 'warnBefore'; $lblSnooze.Text = T 'snoozeMin'
+    $tips.SetToolTip($nudWarn, (T 'warnTip')); $tips.SetToolTip($lblWarn, (T 'warnTip'))
+    $tips.SetToolTip($nudSnooze, (T 'snoozeTip')); $tips.SetToolTip($lblSnooze, (T 'snoozeTip'))
     foreach ($qb in $script:QuickButtons) { $qb.Text = TF 'minShort' $qb.Tag }
     $dayNames = [System.Globalization.CultureInfo]::GetCultureInfo($script:LangCulture[$script:LangCode]).DateTimeFormat.AbbreviatedDayNames
     foreach ($db in $script:DayBoxes) { $db.Text = $dayNames[[int]$db.Tag]; $tips.SetToolTip($db, (T 'daysTip')) }
@@ -1979,6 +2529,7 @@ function Set-Language([string]$Code) {
     $menuShow.Text = T 'trayOpen'; $menuCancel.Text = T 'trayCancel'; $menuExit.Text = T 'trayExit'
     $menuMini.Text = T 'mini'
     $miniOpen.Text = T 'trayOpen'; $miniCancel.Text = T 'trayCancel'
+    $menuAdd.Text = T 'addMin'; $menuSub.Text = T 'subMin'; $miniAdd.Text = T 'addMin'
 
     $script:Loading = $false
     Update-ProfileList $(if ($cmbProfile.SelectedIndex -gt 0) { [string]$cmbProfile.SelectedItem } else { $null })
@@ -2162,6 +2713,10 @@ function Get-SettingsObject {
         skipVersion = $script:SkipVersion
         lastVersion = $script:Version
         askInstalled = $script:AskInstalled
+        top = $chkTop.Checked
+        repeatAlarm = $chkRepeat.Checked
+        warnMin = [int]$nudWarn.Value
+        snoozeMin = [int]$nudSnooze.Value
     }
 }
 
@@ -2256,6 +2811,10 @@ function Use-Settings($o) {
         if ($o.skipVersion) { $script:SkipVersion = [string]$o.skipVersion }
         if ($null -ne $o.askInstalled) { $script:AskInstalled = [bool]$o.askInstalled }
         if ($o.extras) { Import-Extras $o.extras }
+        if ($null -ne $o.top) { $chkTop.Checked = [bool]$o.top; $form.TopMost = $chkTop.Checked }
+        if ($null -ne $o.repeatAlarm) { $chkRepeat.Checked = [bool]$o.repeatAlarm }
+        if ($null -ne $o.warnMin) { $nudWarn.Value = [Math]::Max(0, [Math]::Min(120, [int]$o.warnMin)) }
+        if ($null -ne $o.snoozeMin) { $nudSnooze.Value = [Math]::Max(0, [Math]::Min(120, [int]$o.snoozeMin)) }
         $script:Loading = $false
         if ($null -ne $o.statsPeriod -and [int]$o.statsPeriod -ge 0 -and [int]$o.statsPeriod -le 3) {
             $script:Loading = $true; $cmbPeriod.SelectedIndex = [int]$o.statsPeriod; $script:Loading = $false
@@ -2288,11 +2847,11 @@ function Restore-Settings {
 #  CMD Helper window
 # ============================================================
 function Show-CmdHelper {
-    $f = New-Dialog (T 'helperTitle') 490 380
+    $f = New-Dialog (T 'helperTitle') 490 440
 
     $f.Controls.Add((New-Control System.Windows.Forms.Label 10 10 470 20 (T 'helperQ')))
     $rows = @(@('link', 'hLink'), @('file', 'hFile'), @('kill', 'hKill'), @('loop', 'hLoop'),
-              @('sleep', 'hSleep'), @('power', 'hPower'), @('msg', 'hMsg'), @('lock', 'hLock'))
+              @('sleep', 'hSleep'), @('power', 'hPower'), @('msg', 'hMsg'), @('speak', 'hSpeak'), @('lock', 'hLock'))
     $radios = @{}
     $y = 38
     foreach ($r in $rows) {
@@ -2321,7 +2880,8 @@ function Show-CmdHelper {
     $nudExtra = New-Number 400 218 0 3600 60
     $nudExtra.Width = S 80
     $txtMsg = New-Control System.Windows.Forms.TextBox 185 254 295 24 (T 'defMsg')
-    $f.Controls.AddRange(@($txtLink, $txtFile, $btnBrowse, $cmbKill, $cmbPower, $lblExtra, $nudExtra, $txtMsg))
+    $txtSpeak = New-Control System.Windows.Forms.TextBox 185 290 295 24 (T 'defSpeak')
+    $f.Controls.AddRange(@($txtLink, $txtFile, $btnBrowse, $cmbKill, $cmbPower, $lblExtra, $nudExtra, $txtMsg, $txtSpeak))
 
     $txtLink.Add_Enter({ $radios['link'].Checked = $true }.GetNewClosure())
     $txtFile.Add_Enter({ $radios['file'].Checked = $true }.GetNewClosure())
@@ -2329,18 +2889,19 @@ function Show-CmdHelper {
     $cmbPower.Add_Enter({ $radios['power'].Checked = $true }.GetNewClosure())
     $nudExtra.Add_Enter({ $radios['power'].Checked = $true }.GetNewClosure())
     $txtMsg.Add_Enter({ $radios['msg'].Checked = $true }.GetNewClosure())
-    foreach ($tb in $txtLink, $txtFile, $txtMsg) { $tb.Add_MouseUp({ if ($this.SelectionLength -eq 0) { $this.SelectAll() } }) }
+    $txtSpeak.Add_Enter({ $radios['speak'].Checked = $true }.GetNewClosure())
+    foreach ($tb in $txtLink, $txtFile, $txtMsg, $txtSpeak) { $tb.Add_MouseUp({ if ($this.SelectionLength -eq 0) { $this.SelectAll() } }) }
     $btnBrowse.Add_Click({
         $radios['file'].Checked = $true
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
         if ($dlg.ShowDialog() -eq 'OK') { $txtFile.Text = $dlg.FileName }
     }.GetNewClosure())
 
-    $chkAppend = New-Control System.Windows.Forms.CheckBox 10 300 470 24 (T 'hAppend')
+    $chkAppend = New-Control System.Windows.Forms.CheckBox 10 362 470 24 (T 'hAppend')
     $chkAppend.Enabled = ($cmbCommand.Text.Trim() -ne '' -and $cmbCommand.Text.Trim() -ne 'LOOP')
     $f.Controls.Add($chkAppend)
-    $btnOk = New-Control System.Windows.Forms.Button 260 335 120 32 (T 'useCmd')
-    $btnNo = New-Control System.Windows.Forms.Button 385 335 95 32 (T 'cancel')
+    $btnOk = New-Control System.Windows.Forms.Button 260 397 120 32 (T 'useCmd')
+    $btnNo = New-Control System.Windows.Forms.Button 385 397 95 32 (T 'cancel')
     $btnOk.DialogResult = 'OK'; $btnNo.DialogResult = 'Cancel'
     $f.Controls.AddRange(@($btnOk, $btnNo))
     $f.AcceptButton = $btnOk; $f.CancelButton = $btnNo
@@ -2384,6 +2945,11 @@ function Show-CmdHelper {
                 $m = $txtMsg.Text.Trim()
                 if (-not $m) { $m = T 'defMsg' }
                 $cmd = 'MSG: ' + $m
+            }
+            'speak' {
+                $m = $txtSpeak.Text.Trim()
+                if (-not $m) { $m = T 'defSpeak' }
+                $cmd = 'SPEAK: ' + $m
             }
             'lock' { $cmd = 'rundll32.exe user32.dll,LockWorkStation' }
         }
@@ -2438,6 +3004,9 @@ function Update-Buttons {
     $miniPause.Enabled = $canPause
     $pauseText = $(if ($script:State -eq 'paused') { T 'resume' } else { T 'pause' })
     $btnPause.Text = $pauseText; $menuPause.Text = $pauseText; $miniPause.Text = $pauseText
+    $canAdd = $running -and ($mode -eq 'COUNTDOWN' -or $mode -eq 'POMODORO')
+    $btnAddMin.Visible = $canAdd
+    $menuAdd.Enabled = $canAdd; $menuSub.Enabled = $canAdd; $miniAdd.Enabled = $canAdd
     $btnLap.Enabled = $running -and $mode -eq 'STOPWATCH'
     $btnLap.Visible = $mode -eq 'STOPWATCH'
     $btnCancel.Enabled = $running
@@ -2493,6 +3062,7 @@ function Set-Running([bool]$Running) {
     $btnStart.Enabled = -not $Running
     Set-KeepAwake $Running
     if (-not $Running) {
+        $script:EndedAt = Get-Date
         Reset-EndTimer
         Update-WakeTimer
         Update-ModePanels
@@ -2510,6 +3080,7 @@ function Start-Phase([int]$Seconds, [string]$Label) {
     $script:EndTime  = $script:PhaseStart.AddSeconds($Seconds)
     Write-Log 'DEBUG' 'TIMER' 'Phase started' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; phase = $script:Phase; seconds = $Seconds; ends = $script:EndTime; label = $Label })
     $script:State    = 'running'
+    $script:WarnDone = $false
     $lblStatus.Text  = $Label
     Reset-EndTimer
     Set-Running $true
@@ -2696,6 +3267,28 @@ function Switch-Pause {
     Update-Buttons
 }
 
+function Add-TimerTime([int]$Seconds) {
+    # +1 / -1 minute while a Countdown or Pomodoro runs (keys + and -, tray and mini menus)
+    if ($script:State -eq 'idle' -or @('COUNTDOWN', 'POMODORO') -notcontains $script:RunMode) { return }
+    if ($script:State -eq 'paused') {
+        $new = $script:Left.TotalSeconds + $Seconds
+        if ($new -lt 1) { return }
+        $script:Left = [TimeSpan]::FromSeconds($new)
+        Set-TimeText (Format-Seconds ([int][Math]::Ceiling($new))) $script:Pal.Pause
+    } else {
+        if (($script:EndTime - (Get-Date)).TotalSeconds + $Seconds -lt 1) { return }
+        $script:EndTime = $script:EndTime.AddSeconds($Seconds)
+    }
+    $script:Total = [Math]::Max(1, $script:Total + $Seconds)
+    $script:WarnDone = $false
+    Write-TimerLog ('TIME   {0}{1}' -f $(if ($Seconds -ge 0) { '+' } else { '' }), $Seconds) ([ordered]@{ mode = $script:RunMode; phase = $script:Phase; total_s = $script:Total; ends = $script:EndTime })
+    if ($script:State -eq 'running') {
+        Reset-EndTimer
+        Update-WakeTimer
+        Update-Display
+    }
+}
+
 function Get-StopwatchElapsed {
     if ($script:State -eq 'running') { return $script:SwAccum + ((Get-Date) - $script:SwStart) }
     return $script:SwAccum
@@ -2743,7 +3336,7 @@ function Complete-Command {
     $cmd = $cmbCommand.Text.Trim()
     $parts = Split-Commands $cmd
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
-    $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
+    $runs = @($parts | Where-Object { $_ -notmatch '^(MSG|SPEAK):' -and $_ -ne 'LOOP' }).Count -gt 0
     # LOOP can stand alone or with other commands (they run, then the timer starts again)
     $loop = ($parts -contains 'LOOP') -and @('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -notcontains $script:RunMode
     $mins = [int]($script:IdleNeed / 60)
@@ -2757,8 +3350,8 @@ function Complete-Command {
     }
     if ($loop) { $text = T 'endLoop' }
     Write-Log 'DEBUG' 'TIMER' 'Timer end' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; parts = $parts.Count; message = $isMsg; windows_commands = $runs; loop = $loop; popup = $chkPopup.Checked; text = $text })
-    Play-Alarm
-    if ($chkPopup.Checked -and -not $isMsg) { Show-Popup $text 'Timer' }
+    Play-Alarm -Repeat:((-not $loop) -and ($chkPopup.Checked -or $isMsg))
+    if ($chkPopup.Checked -and -not $isMsg) { Show-Popup $text 'Timer' -Snooze:(-not $loop) }
     elseif (-not $chkPopup.Checked) { Show-Balloon $text }
     if ($cmd) { Write-TimerLog "RUN    $cmd" ([ordered]@{ parts = $parts.Count; loop = $loop }) }
     if ($loop) {
@@ -2797,7 +3390,7 @@ function Complete-Phase {
         $rounds = [int]$nudRounds.Value
         if ($rounds -gt 0 -and $script:Done -ge $rounds) {
             Write-TimerLog "POMODORO finished: $($script:Done) work rounds" ([ordered]@{ rounds = $rounds })
-            Play-Alarm
+            Play-Alarm -Repeat
             Show-Popup (TF 'pomoFinished' $script:Done) 'Pomodoro'
             $lblStatus.Text = TF 'pomoFinished' $script:Done
             Set-TimeText '00:00' $script:Pal.Accent
@@ -2890,6 +3483,14 @@ function Update-Display {
         $endTimer.Interval = [Math]::Max(1, [int]$msLeft)
         $endTimer.Start()
         $script:EndArmed = $true
+    }
+    # Settings > Warn before the end: one notification this many minutes before the end
+    $warn = [int]$nudWarn.Value * 60
+    if (-not $script:WarnDone -and $warn -gt 0 -and $script:Total -gt $warn -and $msLeft -gt 0 -and $msLeft -le $warn * 1000) {
+        $script:WarnDone = $true
+        Write-Log 'INFO' 'TIMER' 'Warning before the end' ([ordered]@{ run = $script:RunId; minutes = $nudWarn.Value; left_s = [Math]::Round($msLeft / 1000, 1) })
+        Show-Balloon (TF 'warnLeft' ([int]$nudWarn.Value) $lblStatus.Text)
+        [System.Media.SystemSounds]::Asterisk.Play()
     }
     $text = Format-Seconds $secs
     $color = $script:Pal.Accent
@@ -3008,6 +3609,8 @@ function Update-Stats {
     $days = @{}
     for ($i = 0; $i -lt $chartDays; $i++) { $days[$now.Date.AddDays(-$i)] = 0 }
     $byProfile = @{}
+    $doneDays = New-Object System.Collections.Generic.List[DateTime]
+    $todaySec = 0
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $entries = @(Get-LogEntries)
@@ -3023,6 +3626,7 @@ function Update-Stats {
             '^CANCEL$' { if ($inPeriod) { $cancel++ }; $counted = $false }
         }
         if ($counted -and $days.ContainsKey($e.Date.Date)) { $days[$e.Date.Date] += $sec }
+        if ($counted) { $doneDays.Add($e.Date); if ($e.Date.Date -eq $now.Date) { $todaySec += $sec } }
         if ($counted -and $inPeriod) {
             $key = $(if ($e.Profile) { $e.Profile } else { T 'noProfile' })
             if (-not $byProfile.ContainsKey($key)) { $byProfile[$key] = @(0, 0) }
@@ -3039,6 +3643,7 @@ function Update-Stats {
     $valFocus.Text = Format-Duration $focus
     $valSw.Text = Format-Duration $sw
     $valCancel.Text = [string]$cancel
+    $lblStreak.Text = TF 'todayStreak' (Format-Duration $todaySec) (Get-Streak $doneDays.ToArray() $now)
     $lblSTimers.Text = T 'sTimers'; $lblSTimerTime.Text = T 'sTimerTime'; $lblSPomo.Text = T 'sPomo'
     $lblSFocus.Text = T 'sFocus'; $lblSSw.Text = T 'sSw'; $lblSCancel.Text = T 'sCancel'
 
@@ -3731,10 +4336,11 @@ function Update-ExtraTimes {
     foreach ($x in $done) {
         $script:Extras.Remove($x)
         Write-Log 'INFO' 'TIMER' ('DONE   EXTRA {0}' -f $x.Total) ([ordered]@{ run = 0; profile = $x.Name; late_ms = [int]($now - $x.End).TotalMilliseconds; command = $x.Cmd })
-        Play-Alarm
+        $hasMsg = @(Split-Commands $x.Cmd | Where-Object { $_ -match '^MSG:' }).Count -gt 0
+        Play-Alarm -Repeat:($chkPopup.Checked -or $hasMsg)
         $text = TF 'exDone' $x.Name
-        if (@(Split-Commands $x.Cmd | Where-Object { $_ -match '^MSG:' }).Count -eq 0) {
-            if ($chkPopup.Checked) { Show-Popup $text 'Timer' } else { Show-Balloon $text }
+        if (-not $hasMsg) {
+            if ($chkPopup.Checked) { Show-Popup $text 'Timer' -Snooze } else { Show-Balloon $text }
         }
         Invoke-TimerCommand $x.Cmd
     }
@@ -4025,6 +4631,8 @@ $lblTime = New-Control System.Windows.Forms.Label 10 4 455 66 '00:00'
 $lblTime.Font = New-Object System.Drawing.Font('Consolas', 40, [System.Drawing.FontStyle]::Bold)
 $lblTime.TextAlign = 'MiddleCenter'
 $btnMini = New-Control System.Windows.Forms.Button 405 6 60 24 'Mini'
+$btnAddMin = New-Control System.Windows.Forms.Button 10 6 60 24 '+1'
+$btnAddMin.Visible = $false
 
 $lblStatus = New-Control System.Windows.Forms.Label 10 72 455 20 ''
 $lblStatus.TextAlign = 'MiddleCenter'
@@ -4153,9 +4761,9 @@ $btnCancel = New-Control System.Windows.Forms.Button 355 432 110 44 ''
 $btnStart.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
 foreach ($b in $btnStart, $btnPause, $btnLap, $btnCancel, $btnHelper, $btnSaveProfile, $btnDelProfile, $btnProcRefresh) { $b.AutoEllipsis = $true }
 
-$lblKeys = New-Control System.Windows.Forms.Label 10 486 455 40 ''
+$lblKeys = New-Control System.Windows.Forms.Label 10 486 455 60 ''
 
-$tabTimer.Controls.AddRange(@($btnMini, $lblTime, $lblStatus, $grpMode, $lblCommand, $cmbCommand, $btnHelper,
+$tabTimer.Controls.AddRange(@($btnMini, $btnAddMin, $lblTime, $lblStatus, $grpMode, $lblCommand, $cmbCommand, $btnHelper,
     $chkSound, $chkBeep, $chkTray, $chkPopup, $grpProfile, $btnStart, $btnPause, $btnLap, $btnCancel, $lblKeys))
 
 # ---------- More timers tab ----------
@@ -4182,7 +4790,10 @@ $tabExtra.Controls.AddRange(@($lblExName, $txtExName, $lblExTime, $nudExH, $nudE
 $lblPeriod = New-Control System.Windows.Forms.Label 10 14 80 20 ''
 $cmbPeriod = New-Control System.Windows.Forms.ComboBox 95 11 180 24 $null
 $cmbPeriod.DropDownStyle = 'DropDownList'
-$tabStats.Controls.AddRange(@($lblPeriod, $cmbPeriod))
+$lblStreak = New-Control System.Windows.Forms.Label 280 14 185 20 ''
+$lblStreak.TextAlign = 'MiddleRight'
+$lblStreak.AutoEllipsis = $true
+$tabStats.Controls.AddRange(@($lblPeriod, $cmbPeriod, $lblStreak))
 
 function New-StatRow($Y) {
     $l = New-Control System.Windows.Forms.Label 20 $Y 260 22 ''
@@ -4304,7 +4915,16 @@ $btnVersions = New-Control System.Windows.Forms.Button 232 144 212 30 ''
 foreach ($c in $chkStartup, $chkHotkeys, $lblMelody, $btnSoundFile, $btnExport, $btnImport, $btnUndoUpdate, $btnVersions) { $c.AutoEllipsis = $true }
 $grpMore.Controls.AddRange(@($chkStartup, $chkHotkeys, $lblMelody, $cmbMelody, $btnSoundFile, $btnExport, $btnImport, $btnUndoUpdate, $btnVersions))
 $script:SoundFile = ''
-$tabTools.Controls.AddRange(@($grpSettings, $grpMini, $grpMore))
+$grpAlerts = New-Control System.Windows.Forms.GroupBox 10 836 455 142 ''
+$chkTop = New-Control System.Windows.Forms.CheckBox 12 22 430 22 ''
+$chkRepeat = New-Control System.Windows.Forms.CheckBox 12 46 430 22 ''
+$lblWarn = New-Control System.Windows.Forms.Label 12 79 280 20 ''
+$nudWarn = New-Number 300 76 0 120 0
+$lblSnooze = New-Control System.Windows.Forms.Label 12 109 280 20 ''
+$nudSnooze = New-Number 300 106 0 120 5
+foreach ($c in $chkTop, $chkRepeat, $lblWarn, $lblSnooze) { $c.AutoEllipsis = $true }
+$grpAlerts.Controls.AddRange(@($chkTop, $chkRepeat, $lblWarn, $nudWarn, $lblSnooze, $nudSnooze))
+$tabTools.Controls.AddRange(@($grpSettings, $grpMini, $grpMore, $grpAlerts))
 
 # ---------- About tab ----------
 $txtAbout = New-Control System.Windows.Forms.TextBox 10 10 455 540 ''
@@ -4313,6 +4933,20 @@ $tabAbout.Controls.Add($txtAbout)
 
 # What's new in each version (shown in About and after an update) and the credits
 $script:WhatsNew = @"
+WHAT'S NEW IN 8.0
+- Added a Snooze button to the message box
+- Added +1 / -1 minute while a Countdown or Pomodoro runs (keys + and -, tray and mini menus)
+- Added a warning a few minutes before the end
+- Added the SPEAK: command that reads a text aloud
+- Added repeating the alarm until the message is closed
+- Added keeping the Timer window on top
+- Added today's time and your streak of days to Statistics
+- Added Spanish (beta) and French (beta)
+- Fixed Start running again when Enter or Space was pressed as a timer ended
+- Fixed the last option of CMD Helper being covered
+- Fixed a warning in the log when the window was busy with no timer running
+- Fixed closed message boxes staying in memory
+
 WHAT'S NEW IN 7.1
 - Added a list of everything new since your version when updating
 - Added a "What's new" window after an update from an older version
@@ -4528,6 +5162,7 @@ $mini.Controls.Add($miniBar)
 $miniMenu   = New-Object System.Windows.Forms.ContextMenuStrip
 $miniOpen   = $miniMenu.Items.Add('Open')
 $miniPause  = $miniMenu.Items.Add('Pause')
+$miniAdd    = $miniMenu.Items.Add('+1 min')
 $miniCancel = $miniMenu.Items.Add('Cancel')
 $miniTime.ContextMenuStrip = $miniMenu
 $script:Drag = $null
@@ -4541,6 +5176,8 @@ $trayMenu   = New-Object System.Windows.Forms.ContextMenuStrip
 $menuShow   = $trayMenu.Items.Add('Open')
 $menuMini   = $trayMenu.Items.Add('Mini')
 $menuPause  = $trayMenu.Items.Add('Pause')
+$menuAdd    = $trayMenu.Items.Add('+1 min')
+$menuSub    = $trayMenu.Items.Add('-1 min')
 $menuCancel = $trayMenu.Items.Add('Cancel')
 [void]$trayMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $menuExit   = $trayMenu.Items.Add('Exit')
@@ -4552,6 +5189,10 @@ $ticker.Interval = 100
 # Fires once at the exact end of a countdown (set in Update-Display)
 $endTimer = New-Object System.Windows.Forms.Timer
 $endTimer.Add_Tick({ $endTimer.Stop(); $script:EndArmed = $false; Update-Display })
+# A repeated alarm stops by itself after one minute
+$alarmStop = New-Object System.Windows.Forms.Timer
+$alarmStop.Interval = 60000
+$alarmStop.Add_Tick({ Stop-AlarmLoop 'one minute passed' })
 
 $script:Boot.window_ms = $script:BootWatch.ElapsedMilliseconds
 
@@ -4636,7 +5277,12 @@ $btnSaveProfile.Add_Click({ Save-CurrentAsProfile })
 $btnDelProfile.Add_Click({ Remove-SelectedProfile })
 $btnHelper.Add_Click({ Show-CmdHelper })
 
-$btnStart.Add_Click({ Start-Timer })
+$btnStart.Add_Click({
+    # Enter or Space pressed just as a timer ended would start it again at once
+    if (((Get-Date) - $script:EndedAt).TotalMilliseconds -lt 1000) { Write-Log 'DEBUG' 'TIMER' 'Start ignored: a timer ended less than a second ago'; return }
+    Start-Timer
+})
+$btnAddMin.Add_Click({ Add-TimerTime 60 })
 $btnPause.Add_Click({ Switch-Pause })
 $btnLap.Add_Click({ Add-Lap })
 $btnCancel.Add_Click({ Stop-Timer })
@@ -4753,6 +5399,9 @@ $cmbCommand.Add_TextChanged({ Request-Save })
 $cmbProc.Add_TextChanged({ Request-Save })
 $cmbMode.Add_SelectedIndexChanged({ Request-Save })
 $chkUpdates.Add_CheckedChanged({ Request-Save })
+$chkTop.Add_CheckedChanged({ if (-not $script:Loading) { $form.TopMost = $chkTop.Checked; Request-Save } })
+$chkRepeat.Add_CheckedChanged({ Request-Save })
+$nudWarn.Add_ValueChanged({ Request-Save }); $nudSnooze.Add_ValueChanged({ Request-Save })
 
 $cmbLanguage.Add_SelectedIndexChanged({
     if ($script:Loading) { return }
@@ -4780,8 +5429,10 @@ $form.Add_KeyDown({
     param($s, $e)
     if ($cmbCommand.Focused -or $cmbProc.Focused -or $tabs.SelectedTab -ne $tabTimer) { return }
     if ($script:State -eq 'idle') { return }
-    if ($e.KeyCode -match '^(P|L|Escape)$') { Write-Log 'DEBUG' 'UI' 'Key pressed' ([ordered]@{ key = [string]$e.KeyCode }) }
+    if ($e.KeyCode -match '^(P|L|Escape|Add|Subtract|Oemplus|OemMinus)$') { Write-Log 'DEBUG' 'UI' 'Key pressed' ([ordered]@{ key = [string]$e.KeyCode }) }
     if ($e.KeyCode -eq 'P') { Switch-Pause; $e.Handled = $true; $e.SuppressKeyPress = $true }
+    elseif ($e.KeyCode -eq 'Add' -or $e.KeyCode -eq 'Oemplus') { Add-TimerTime 60; $e.Handled = $true; $e.SuppressKeyPress = $true }
+    elseif ($e.KeyCode -eq 'Subtract' -or $e.KeyCode -eq 'OemMinus') { Add-TimerTime -60; $e.Handled = $true; $e.SuppressKeyPress = $true }
     elseif ($e.KeyCode -eq 'L') { Add-Lap; $e.Handled = $true; $e.SuppressKeyPress = $true }
     elseif ($e.KeyCode -eq 'Escape') { Stop-Timer; $e.Handled = $true }
 })
@@ -4798,7 +5449,9 @@ $ticker.Add_Tick({
     $script:TickLast = $now
     # A long gap: the PC slept, the window was busy, or the clock was changed
     if ($wall -gt 3000 -or $mono -gt 3000) {
-        Write-Log 'WARN' 'APP' 'Long pause between ticks (sleep, freeze or clock change)' ([ordered]@{
+        # Nothing running: only a detail (the window was busy or Windows slowed it down in the background)
+        $lvl = $(if ($script:State -eq 'idle' -and $script:Extras.Count -eq 0) { 'DEBUG' } else { 'WARN' })
+        Write-Log $lvl 'APP' 'Long pause between ticks (sleep, freeze or clock change)' ([ordered]@{
             wall_ms = [int]$wall; monotonic_ms = [int]$mono; clock_jump_ms = [int]($wall - $mono); state = $script:State; mode = $script:RunMode })
     }
     Update-Display
@@ -4835,12 +5488,15 @@ foreach ($mc in $miniTime, $miniInfo) {
 $miniOpen.Add_Click({ Show-MainWindow })
 $miniPause.Add_Click({ Switch-Pause })
 $miniCancel.Add_Click({ Stop-Timer })
+$miniAdd.Add_Click({ Add-TimerTime 60 })
 
 $tray.Add_DoubleClick({ Show-MainWindow })
 $menuShow.Add_Click({ Show-MainWindow })
 $menuMini.Add_Click({ Show-Mini })
 $menuPause.Add_Click({ Switch-Pause })
 $menuCancel.Add_Click({ Stop-Timer })
+$menuAdd.Add_Click({ Add-TimerTime 60 })
+$menuSub.Add_Click({ Add-TimerTime -60 })
 $menuExit.Add_Click({ $script:ExitReason = 'tray menu Exit'; $form.Close() })
 
 $form.Add_Move({ if ($form.WindowState -eq 'Normal' -and $form.Visible) { $script:WinPos = $form.Location; Request-Save } })
