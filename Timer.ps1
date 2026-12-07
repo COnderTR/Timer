@@ -353,6 +353,8 @@ $script:LogFile     = Join-Path $script:Root 'timer.log'
 $script:Settings    = Join-Path $script:Root 'timer.json'
 $script:SettingsBak = Join-Path $script:Root 'timer.json.bak'
 $script:ProfileFile = Join-Path $script:Root 'profiles.json'
+# TimerSetup.exe leaves no files next to itself (log starts in the install folder)
+$script:NoLog       = ($env:TIMER_MODE -eq 'setup')
 # Updates come from the GitHub releases of this project
 $script:Repo        = 'COnderTR/Timer'
 $script:UpdateBusy  = $false
@@ -3595,6 +3597,10 @@ function Show-Setup {
     Write-Log 'INFO' 'INSTALL' 'Setup window opened'
     if ($f.ShowDialog() -ne 'OK') { Write-Log 'INFO' 'INSTALL' 'Setup cancelled by the user'; return }
     try {
+        # From here on the log goes to the install folder, not next to TimerSetup.exe
+        if (-not (Test-Path $script:InstallDir)) { [void](New-Item -ItemType Directory -Path $script:InstallDir -Force) }
+        $script:LogFile = Join-Path $script:InstallDir 'timer.log'
+        $script:NoLog = $false
         $exe = Install-Timer $c.Checked
         Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
         [void][System.Windows.Forms.MessageBox]::Show((T 'setupDone'), (T 'setupTitle'))
@@ -4312,6 +4318,7 @@ WHAT'S NEW IN 7.1
 - Added a "What's new" window after an update from an older version
 - Added optimisations
 - Fixed the statistics log line when there is one result
+- Fixed TimerSetup.exe making profiles.json and timer.log in its folder
 
 WHAT'S NEW IN 7.0
 - Added More timers: several countdowns at the same time
@@ -4911,7 +4918,7 @@ if ($env:TIMER_SELFTEST -eq '1') { . (Join-Path $script:Root 'SelfTest.ps1') }
 })
 Import-RecentLog
 try { Write-SessionInfo } catch { Write-Log 'WARN' 'APP' 'Start information is not complete' (Get-ErrorData $_) }
-Import-Profiles
+if (-not $env:TIMER_MODE) { Import-Profiles }   # setup and uninstall windows need no profiles
 # Note: not "$settings" - PowerShell names ignore case, and $script:Settings is the file path
 $saved = Read-SettingsFile $script:Settings
 
