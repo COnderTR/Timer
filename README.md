@@ -3,7 +3,7 @@
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
 Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
 
-**Current version: 7.2**
+**Current version: 7.1**
 
 ## Download
 

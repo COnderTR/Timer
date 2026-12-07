@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 7.2 by CanOnder - PowerShell version
+#  Timer 7.1 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -345,7 +345,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '7.2'
+$script:Version     = '7.1'
 $script:VersionDate = '07/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -754,7 +754,7 @@ en = @{
     deleted = "Okay... Timer is deleted. :'("
     trayBalloon = 'Timer is still running here. Double-click this icon to open it.'
     helperTitle = 'CMD Helper'; helperQ = 'What should happen when the time is out?'
-    hLink = 'Open a link'; hFile = 'Run a file'; hKill = 'Stop a program'
+    hLink = 'Open a link'; hFile = 'Run a file'; hKill = 'Stop a program'; hLoop = 'Restart timer (Loop)'
     hSleep = 'Sleep mode'; hPower = 'Shut down / restart'; hMsg = 'Message box'; hLock = 'Lock the PC'
     browse = 'Browse...'; pShut = 'Shut down'; pRestart = 'Restart'; pLogout = 'Log out'; extraSec = 'extra sec:'
     useCmd = 'Use command'; errLink = 'Enter a link.'; errFile = 'File not found.'; errProc = 'Enter a program name.'
@@ -816,7 +816,7 @@ en = @{
     uninstallQ = "Uninstall Timer?`n`nThe program, your settings, your profiles and the log will be deleted."
     uninstalled = 'Timer was uninstalled.'
     closeTimerFirst = 'Timer is open. Close it first, then try again.'
-    cmdTip = "Several commands: put ;; between them.`nExample: MSG: Done ;; shutdown /s /t 60"
+    cmdTip = "Several commands: put ;; between them.`nExample: MSG: Done ;; shutdown /s /t 60`nLOOP starts the timer again."
 }
 tr = @{
     tabTimer = 'Zamanlayıcı'; tabStats = 'İstatistik'; tabLog = 'Kayıt'; tabAbout = 'Hakkında'
@@ -939,7 +939,7 @@ tr = @{
     deleted = "Tamam... Timer silindi. :'("
     trayBalloon = 'Timer burada çalışmaya devam ediyor. Açmak için bu simgeye çift tıkla.'
     helperTitle = 'CMD Yardımcısı'; helperQ = 'Süre bitince ne olsun?'
-    hLink = 'Link aç'; hFile = 'Dosya çalıştır'; hKill = 'Program kapat'
+    hLink = 'Link aç'; hFile = 'Dosya çalıştır'; hKill = 'Program kapat'; hLoop = 'Yeniden başlat (Döngü)'
     hSleep = 'Uyku modu'; hPower = 'Kapat / yeniden başlat'; hMsg = 'Mesaj kutusu'; hLock = "PC'yi kilitle"
     browse = 'Gözat...'; pShut = 'Kapat'; pRestart = 'Yeniden başlat'; pLogout = 'Oturumu kapat'; extraSec = 'ek saniye:'
     useCmd = 'Komutu kullan'; errLink = 'Bir link gir.'; errFile = 'Dosya bulunamadı.'; errProc = 'Bir program adı gir.'
@@ -1001,7 +1001,7 @@ tr = @{
     uninstallQ = "Timer kaldırılsın mı?`n`nProgram, ayarların, profillerin ve kayıt silinecek."
     uninstalled = 'Timer kaldırıldı.'
     closeTimerFirst = 'Timer açık. Önce onu kapat, sonra tekrar dene.'
-    cmdTip = "Birden fazla komut: aralarına ;; koy.`nÖrnek: MSG: Bitti ;; shutdown /s /t 60"
+    cmdTip = "Birden fazla komut: aralarına ;; koy.`nÖrnek: MSG: Bitti ;; shutdown /s /t 60`nLOOP zamanlayıcıyı yeniden başlatır."
 }
 de = @{
     tabTimer = 'Timer'; tabStats = 'Statistik'; tabLog = 'Protokoll'; tabAbout = 'Info'
@@ -1124,7 +1124,7 @@ de = @{
     deleted = "Okay... Timer wurde gelöscht. :'("
     trayBalloon = 'Timer läuft hier weiter. Doppelklicke auf dieses Symbol, um ihn zu öffnen.'
     helperTitle = 'CMD-Hilfe'; helperQ = 'Was soll bei Ablauf passieren?'
-    hLink = 'Link öffnen'; hFile = 'Datei starten'; hKill = 'Programm beenden'
+    hLink = 'Link öffnen'; hFile = 'Datei starten'; hKill = 'Programm beenden'; hLoop = 'Timer neu starten (Schleife)'
     hSleep = 'Energiesparmodus'; hPower = 'Herunterfahren / Neustart'; hMsg = 'Meldungsfenster'; hLock = 'PC sperren'
     browse = 'Durchsuchen...'; pShut = 'Herunterfahren'; pRestart = 'Neu starten'; pLogout = 'Abmelden'; extraSec = 'extra Sek.:'
     useCmd = 'Befehl verwenden'; errLink = 'Gib einen Link ein.'; errFile = 'Datei nicht gefunden.'; errProc = 'Gib einen Programmnamen ein.'
@@ -1186,7 +1186,7 @@ de = @{
     uninstallQ = "Timer deinstallieren?`n`nProgramm, Einstellungen, Profile und Protokoll werden gelöscht."
     uninstalled = 'Timer wurde deinstalliert.'
     closeTimerFirst = 'Timer ist geöffnet. Schließe ihn zuerst und versuche es erneut.'
-    cmdTip = "Mehrere Befehle: ;; dazwischen setzen.`nBeispiel: MSG: Fertig ;; shutdown /s /t 60"
+    cmdTip = "Mehrere Befehle: ;; dazwischen setzen.`nBeispiel: MSG: Fertig ;; shutdown /s /t 60`nLOOP startet den Timer erneut."
 }
 ru = @{
     tabTimer = 'Таймер'; tabStats = 'Статистика'; tabLog = 'Журнал'; tabAbout = 'О программе'
@@ -1309,7 +1309,7 @@ ru = @{
     deleted = "Ну вот... Timer удалён. :'("
     trayBalloon = 'Timer продолжает работать здесь. Дважды щёлкните значок, чтобы открыть его.'
     helperTitle = 'Помощник CMD'; helperQ = 'Что сделать по окончании времени?'
-    hLink = 'Открыть ссылку'; hFile = 'Запустить файл'; hKill = 'Закрыть программу'
+    hLink = 'Открыть ссылку'; hFile = 'Запустить файл'; hKill = 'Закрыть программу'; hLoop = 'Перезапуск таймера (цикл)'
     hSleep = 'Спящий режим'; hPower = 'Выключение / перезагрузка'; hMsg = 'Окно сообщения'; hLock = 'Заблокировать ПК'
     browse = 'Обзор...'; pShut = 'Выключить'; pRestart = 'Перезагрузить'; pLogout = 'Выйти'; extraSec = 'доп. сек:'
     useCmd = 'Использовать'; errLink = 'Введите ссылку.'; errFile = 'Файл не найден.'; errProc = 'Введите имя программы.'
@@ -1371,7 +1371,7 @@ ru = @{
     uninstallQ = "Удалить Timer?`n`nПрограмма, настройки, профили и журнал будут удалены."
     uninstalled = 'Timer удалён.'
     closeTimerFirst = 'Timer открыт. Сначала закройте его и попробуйте снова.'
-    cmdTip = "Несколько команд: ставьте между ними ;;.`nПример: MSG: Готово ;; shutdown /s /t 60"
+    cmdTip = "Несколько команд: ставьте между ними ;;.`nПример: MSG: Готово ;; shutdown /s /t 60`nLOOP запускает таймер заново."
 }
 zh = @{
     tabTimer = '计时器'; tabStats = '统计'; tabLog = '日志'; tabAbout = '关于'
@@ -1494,7 +1494,7 @@ zh = @{
     deleted = "好吧... Timer 已删除。:'("
     trayBalloon = 'Timer 仍在这里运行。双击此图标打开。'
     helperTitle = 'CMD 助手'; helperQ = '时间到时要做什么？'
-    hLink = '打开链接'; hFile = '运行文件'; hKill = '关闭程序'
+    hLink = '打开链接'; hFile = '运行文件'; hKill = '关闭程序'; hLoop = '重新开始计时（循环）'
     hSleep = '睡眠模式'; hPower = '关机 / 重启'; hMsg = '消息框'; hLock = '锁定电脑'
     browse = '浏览...'; pShut = '关机'; pRestart = '重启'; pLogout = '注销'; extraSec = '额外秒数：'
     useCmd = '使用命令'; errLink = '请输入链接。'; errFile = '找不到文件。'; errProc = '请输入程序名称。'
@@ -1556,7 +1556,7 @@ zh = @{
     uninstallQ = "卸载 Timer？`n`n程序、设置、配置文件和日志都将被删除。"
     uninstalled = 'Timer 已卸载。'
     closeTimerFirst = 'Timer 已打开。请先关闭它，然后重试。'
-    cmdTip = "多个命令：在它们之间加 ;;。`n示例：MSG: 完成 ;; shutdown /s /t 60"
+    cmdTip = "多个命令：在它们之间加 ;;。`n示例：MSG: 完成 ;; shutdown /s /t 60`nLOOP 会重新开始计时。"
 }
 }
 
@@ -2288,10 +2288,10 @@ function Restore-Settings {
 #  CMD Helper window
 # ============================================================
 function Show-CmdHelper {
-    $f = New-Dialog (T 'helperTitle') 490 370
+    $f = New-Dialog (T 'helperTitle') 490 380
 
     $f.Controls.Add((New-Control System.Windows.Forms.Label 10 10 470 20 (T 'helperQ')))
-    $rows = @(@('link', 'hLink'), @('file', 'hFile'), @('kill', 'hKill'),
+    $rows = @(@('link', 'hLink'), @('file', 'hFile'), @('kill', 'hKill'), @('loop', 'hLoop'),
               @('sleep', 'hSleep'), @('power', 'hPower'), @('msg', 'hMsg'), @('lock', 'hLock'))
     $radios = @{}
     $y = 38
@@ -2313,14 +2313,14 @@ function Show-CmdHelper {
     foreach ($n in (Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object -ExpandProperty ProcessName -Unique | Sort-Object)) {
         [void]$cmbKill.Items.Add($n)
     }
-    $cmbPower = New-Control System.Windows.Forms.ComboBox 185 182 130 24 $null
+    $cmbPower = New-Control System.Windows.Forms.ComboBox 185 218 130 24 $null
     $cmbPower.DropDownStyle = 'DropDownList'
     [void]$cmbPower.Items.AddRange(@((T 'pShut'), (T 'pRestart'), (T 'pLogout')))
     $cmbPower.SelectedIndex = 0
-    $lblExtra = New-Control System.Windows.Forms.Label 320 185 80 20 (T 'extraSec')
-    $nudExtra = New-Number 400 182 0 3600 60
+    $lblExtra = New-Control System.Windows.Forms.Label 320 221 80 20 (T 'extraSec')
+    $nudExtra = New-Number 400 218 0 3600 60
     $nudExtra.Width = S 80
-    $txtMsg = New-Control System.Windows.Forms.TextBox 185 218 295 24 (T 'defMsg')
+    $txtMsg = New-Control System.Windows.Forms.TextBox 185 254 295 24 (T 'defMsg')
     $f.Controls.AddRange(@($txtLink, $txtFile, $btnBrowse, $cmbKill, $cmbPower, $lblExtra, $nudExtra, $txtMsg))
 
     $txtLink.Add_Enter({ $radios['link'].Checked = $true }.GetNewClosure())
@@ -2336,11 +2336,11 @@ function Show-CmdHelper {
         if ($dlg.ShowDialog() -eq 'OK') { $txtFile.Text = $dlg.FileName }
     }.GetNewClosure())
 
-    $chkAppend = New-Control System.Windows.Forms.CheckBox 10 290 470 24 (T 'hAppend')
-    $chkAppend.Enabled = ($cmbCommand.Text.Trim() -ne '')
+    $chkAppend = New-Control System.Windows.Forms.CheckBox 10 300 470 24 (T 'hAppend')
+    $chkAppend.Enabled = ($cmbCommand.Text.Trim() -ne '' -and $cmbCommand.Text.Trim() -ne 'LOOP')
     $f.Controls.Add($chkAppend)
-    $btnOk = New-Control System.Windows.Forms.Button 260 325 120 32 (T 'useCmd')
-    $btnNo = New-Control System.Windows.Forms.Button 385 325 95 32 (T 'cancel')
+    $btnOk = New-Control System.Windows.Forms.Button 260 335 120 32 (T 'useCmd')
+    $btnNo = New-Control System.Windows.Forms.Button 385 335 95 32 (T 'cancel')
     $btnOk.DialogResult = 'OK'; $btnNo.DialogResult = 'Cancel'
     $f.Controls.AddRange(@($btnOk, $btnNo))
     $f.AcceptButton = $btnOk; $f.CancelButton = $btnNo
@@ -2369,6 +2369,7 @@ function Show-CmdHelper {
                 if ($n -match '\.exe$') { $n = $n.Substring(0, $n.Length - 4) }
                 if (-not $n) { $err = T 'errProc' } else { $cmd = "taskkill /F /IM `"$n.exe`"" }
             }
+            'loop'  { $cmd = 'LOOP' }
             'sleep' { $cmd = 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' }
             'power' {
                 $s = [int]$nudExtra.Value
@@ -2387,7 +2388,7 @@ function Show-CmdHelper {
             'lock' { $cmd = 'rundll32.exe user32.dll,LockWorkStation' }
         }
         if ($err) { Show-Info $err; continue }
-        if ($chkAppend.Checked -and $chkAppend.Enabled) { $cmd = $cmbCommand.Text.Trim() + ' ;; ' + $cmd }
+        if ($chkAppend.Checked -and $chkAppend.Enabled -and $cmd -ne 'LOOP') { $cmd = $cmbCommand.Text.Trim() + ' ;; ' + $cmd }
         Write-Log 'INFO' 'TOOLS' 'Command helper filled in a command' ([ordered]@{ command = $cmd; appended = ($chkAppend.Checked -and $chkAppend.Enabled) })
         $cmbCommand.Text = $cmd
         $f.Dispose()
@@ -2743,8 +2744,7 @@ function Complete-Command {
     $parts = Split-Commands $cmd
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
     $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
-    # LOOP: hidden test command, only typed by hand (not in the list, the helper or the tips).
-    # Alone or with other commands: they run, then the timer starts again.
+    # LOOP can stand alone or with other commands (they run, then the timer starts again)
     $loop = ($parts -contains 'LOOP') -and @('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -notcontains $script:RunMode
     $mins = [int]($script:IdleNeed / 60)
     switch ($script:RunMode) {
@@ -4121,6 +4121,7 @@ $lblCommand.AutoEllipsis = $true
 $cmbCommand = New-Control System.Windows.Forms.ComboBox 10 276 335 24 $null
 $cmbCommand.DropDownStyle = 'DropDown'
 [void]$cmbCommand.Items.AddRange(@(
+    'LOOP',
     'MSG: Time is out.',
     'shutdown /s /t 60',
     'shutdown /r /t 60',
@@ -4312,15 +4313,12 @@ $tabAbout.Controls.Add($txtAbout)
 
 # What's new in each version (shown in About and after an update) and the credits
 $script:WhatsNew = @"
-WHAT'S NEW IN 7.2
-- Removed the LOOP command
-- Fixed TimerSetup.exe making profiles.json and timer.log in its folder
-
 WHAT'S NEW IN 7.1
 - Added a list of everything new since your version when updating
 - Added a "What's new" window after an update from an older version
 - Added optimisations
 - Fixed the statistics log line when there is one result
+- Fixed TimerSetup.exe making profiles.json and timer.log in its folder
 
 WHAT'S NEW IN 7.0
 - Added More timers: several countdowns at the same time
