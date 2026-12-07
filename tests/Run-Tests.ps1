@@ -60,7 +60,7 @@ Test-Equal (Get-StatEntry 'garbage') $null 'garbage line'
 # ---------- Split-Commands
 Test-Equal (@(Split-Commands 'MSG: a ;; shutdown /a').Count) 2 'two commands'
 Test-Equal ((Split-Commands 'MSG: a ;;  shutdown /a ')[1]) 'shutdown /a' 'second command trimmed'
-Test-Equal (@(Split-Commands 'MSG: a ;; LOOP').Count) 1 'old LOOP is skipped'
+Test-Equal ((Split-Commands 'MSG: a ;; LOOP')[1]) 'LOOP' 'hidden LOOP command kept'
 Test-Equal (@(Split-Commands ' ;; ').Count) 0 'empty parts dropped'
 
 # ---------- time formats

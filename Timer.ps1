@@ -388,6 +388,7 @@ $script:LogDirty     = $false
 $script:LogWrites    = 0
 $script:ErrSeen      = @{}
 $script:RunId        = 0
+$script:LoopCount    = 0
 $script:PhaseStart   = [DateTime]::MinValue
 $script:ExitReason   = ''
 $script:LastSaved    = $null
@@ -771,6 +772,7 @@ en = @{
     endClockNo = 'It is {0}. Timer stopped.'
     endProcCmd = '{0} closed. Running the command.'
     endProcNo = '{0} closed. Timer stopped.'
+    endLoop = 'Time is out. Starting again.'
     chkBeep = 'Red time in last 10 seconds'
     chkUpdates = 'Check for updates at start'
     btnUpdate = 'Check for updates now'
@@ -955,6 +957,7 @@ tr = @{
     endClockNo = 'Saat {0}. Timer durdu.'
     endProcCmd = '{0} kapandı. Komut çalıştırılıyor.'
     endProcNo = '{0} kapandı. Timer durdu.'
+    endLoop = 'Süre doldu. Yeniden başlıyor.'
     chkBeep = 'Son 10 saniye kırmızı'
     chkUpdates = 'Açılışta güncellemeleri denetle'
     btnUpdate = 'Güncellemeleri şimdi denetle'
@@ -1139,6 +1142,7 @@ de = @{
     endClockNo = 'Es ist {0} Uhr. Timer angehalten.'
     endProcCmd = '{0} wurde beendet. Der Befehl wird ausgeführt.'
     endProcNo = '{0} wurde beendet. Timer angehalten.'
+    endLoop = 'Die Zeit ist um. Es geht von vorne los.'
     chkBeep = 'Rot in den letzten 10 Sek.'
     chkUpdates = 'Beim Start nach Updates suchen'
     btnUpdate = 'Jetzt nach Updates suchen'
@@ -1323,6 +1327,7 @@ ru = @{
     endClockNo = 'Сейчас {0}. Таймер остановлен.'
     endProcCmd = '{0} закрыта. Выполняется команда.'
     endProcNo = '{0} закрыта. Таймер остановлен.'
+    endLoop = 'Время вышло. Начинаю заново.'
     chkBeep = 'Красный в последние 10 сек'
     chkUpdates = 'Проверять обновления при запуске'
     btnUpdate = 'Проверить обновления'
@@ -1507,6 +1512,7 @@ zh = @{
     endClockNo = '现在是 {0}。计时器已停止。'
     endProcCmd = '{0} 已关闭。正在运行命令。'
     endProcNo = '{0} 已关闭。计时器已停止。'
+    endLoop = '时间到。重新开始。'
     chkBeep = '最后 10 秒显示红色'
     chkUpdates = '启动时检查更新'
     btnUpdate = '立即检查更新'
@@ -1737,8 +1743,7 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
 
 function Split-Commands([string]$Command) {
     # Several commands are written one after another with ;; between them
-    # LOOP was removed in 7.2: old profiles that still have it simply skip it
-    return @($Command -split ';;' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' -and $_ -ne 'LOOP' })
+    return @($Command -split ';;' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
 }
 
 function Invoke-TimerCommand([string]$Command) {
@@ -1751,6 +1756,8 @@ function Invoke-TimerCommand([string]$Command) {
         if ($part -match '^MSG:\s*(.*)$') {
             Write-Log 'INFO' 'CMD' 'Part is a message' ([ordered]@{ part = $n; of = $parts.Count; text = $Matches[1] })
             Show-Popup $Matches[1] 'Timer'
+        } elseif ($part -eq 'LOOP') {
+            Write-Log 'DEBUG' 'CMD' 'Part is LOOP (the timer starts again)' ([ordered]@{ part = $n; of = $parts.Count })
         } else {
             Write-Log 'INFO' 'CMD' 'Part is a Windows command' ([ordered]@{ part = $n; of = $parts.Count; command = $part })
             $external += $part
@@ -2549,7 +2556,7 @@ function Get-StartData([string]$Mode) {
     if (@('POMODORO', 'STOPWATCH') -notcontains $Mode) {
         $cmd = $cmbCommand.Text.Trim()
         $parts = Split-Commands $cmd
-        $d.command = $cmd; $d.parts = $parts.Count
+        $d.command = $cmd; $d.parts = $parts.Count; $d.loop = ($parts -contains 'LOOP')
     }
     $d.sound = $chkSound.Checked; $d.red_last10 = $chkBeep.Checked; $d.tray = $chkTray.Checked; $d.popup = $chkPopup.Checked
     $d.game_mode = $chkGame.Checked
@@ -2559,6 +2566,7 @@ function Get-StartData([string]$Mode) {
 function Start-Timer {
     $mode = Get-Mode
     $script:RunId++
+    $script:LoopCount = 0
     $script:RunProfile = $(if ($cmbProfile.SelectedIndex -gt 0) { [string]$cmbProfile.SelectedItem } else { '' })
     Write-Log 'DEBUG' 'TIMER' 'Start pressed' ([ordered]@{ run = $script:RunId; mode = $mode })
     switch ($mode) {
@@ -2721,7 +2729,7 @@ function Stop-Timer {
     if ($script:RunMode -eq 'POMODORO') { Write-TimerLog "POMODORO cancelled after $($script:Done) work rounds" ([ordered]@{ phase = $script:Phase; round = $script:Round }) }
     $cd = [ordered]@{ mode = $script:RunMode; reason = 'user' }
     if (@('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -contains $script:RunMode) { $cd.waited_s = (Get-Date) - $script:ProcSince; $cd.process = $script:ProcName }
-    else { $cd.left_s = $left; $cd.total_s = $script:Total }
+    else { $cd.left_s = $left; $cd.total_s = $script:Total; $cd.loops = $script:LoopCount }
     Write-TimerLog 'CANCEL' $cd
     $lblStatus.Text = T 'cancelled'
     Set-TimeText '00:00' $script:Pal.Accent
@@ -2734,7 +2742,10 @@ function Complete-Command {
     $cmd = $cmbCommand.Text.Trim()
     $parts = Split-Commands $cmd
     $isMsg = @($parts | Where-Object { $_ -match '^MSG:' }).Count -gt 0
-    $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' }).Count -gt 0
+    $runs = @($parts | Where-Object { $_ -notmatch '^MSG:' -and $_ -ne 'LOOP' }).Count -gt 0
+    # LOOP: hidden test command, only typed by hand (not in the list, the helper or the tips).
+    # Alone or with other commands: they run, then the timer starts again.
+    $loop = ($parts -contains 'LOOP') -and @('PROCESS', 'PSTART', 'IDLE', 'NETIDLE') -notcontains $script:RunMode
     $mins = [int]($script:IdleNeed / 60)
     switch ($script:RunMode) {
         'IDLE'    { $text = $(if ($runs) { TF 'endIdleCmd' $mins } else { TF 'endIdleNo' $mins }) }
@@ -2744,11 +2755,21 @@ function Complete-Command {
         'PROCESS' { $text = $(if ($runs) { TF 'endProcCmd' $script:ProcName } else { TF 'endProcNo' $script:ProcName }) }
         default   { $text = $(if ($runs) { T 'endTimeCmd' } else { T 'endTimeNo' }) }
     }
-    Write-Log 'DEBUG' 'TIMER' 'Timer end' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; parts = $parts.Count; message = $isMsg; windows_commands = $runs; popup = $chkPopup.Checked; text = $text })
+    if ($loop) { $text = T 'endLoop' }
+    Write-Log 'DEBUG' 'TIMER' 'Timer end' ([ordered]@{ run = $script:RunId; mode = $script:RunMode; parts = $parts.Count; message = $isMsg; windows_commands = $runs; loop = $loop; popup = $chkPopup.Checked; text = $text })
     Play-Alarm
     if ($chkPopup.Checked -and -not $isMsg) { Show-Popup $text 'Timer' }
     elseif (-not $chkPopup.Checked) { Show-Balloon $text }
-    if ($cmd) { Write-TimerLog "RUN    $cmd" ([ordered]@{ parts = $parts.Count }) }
+    if ($cmd) { Write-TimerLog "RUN    $cmd" ([ordered]@{ parts = $parts.Count; loop = $loop }) }
+    if ($loop) {
+        $label = $lblStatus.Text
+        Invoke-TimerCommand $cmd
+        $script:LoopCount++
+        $next = Get-StartSeconds
+        Write-TimerLog ('LOOP   {0} {1}' -f $script:RunMode, $next) ([ordered]@{ loop = $script:LoopCount; next_s = $next })
+        Start-Phase $next $label
+        return
+    }
     Invoke-TimerCommand $cmd
     $lblStatus.Text = $text
     Set-Running $false
@@ -2763,6 +2784,7 @@ function Complete-Phase {
     $now = Get-Date
     $timing = [ordered]@{ planned_s = $script:Total; actual_s = ($now - $script:PhaseStart); late_ms = [int]($now - $script:EndTime).TotalMilliseconds }
     if ($script:RunMode -ne 'POMODORO') {
+        $timing.loops = $script:LoopCount
         Write-TimerLog ('DONE   {0} {1}' -f $script:RunMode, $script:Total) $timing
         Set-TimeText '00:00' $script:Pal.Accent
         Complete-Command
