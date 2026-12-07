@@ -7,8 +7,9 @@
 $ErrorActionPreference = 'Stop'
 $path = (Resolve-Path (Join-Path $PSScriptRoot '..\Timer.ps1')).Path
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
-$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-UpdateScriptLines' }, $true)
-. ([scriptblock]::Create($fn[0].Extent.Text))
+$want = 'Get-UpdateScriptLines', 'Get-WaitLines'
+$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
+foreach ($f in $fn) { . ([scriptblock]::Create($f.Extent.Text)) }
 
 $script:Fails = 0
 function Test-True([bool]$Ok, [string]$Name) {

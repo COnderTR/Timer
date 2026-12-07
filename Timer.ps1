@@ -308,7 +308,7 @@ try {
     if (-not ('TimerApp.Native' -as [type])) {
         $script:NativeHow = 'cached dll'
         $sha = [Security.Cryptography.SHA256]::Create()
-        $hash = (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:NativeSource)) | Select-Object -First 6 | ForEach-Object { $_.ToString('x2') }) -join '')
+        $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($script:NativeSource)), 0, 6).Replace('-', '').ToLowerInvariant()
         $sha.Dispose()
         $cacheDir = Join-Path $env:LOCALAPPDATA 'TimerByCanOnder'
         $dll = Join-Path $cacheDir "TimerNative-$hash.dll"
@@ -421,7 +421,6 @@ function Get-StatEntry([string]$Line) {
     # A timer result from one log line, or $null. Reads the new and the old line format.
     if ($Line.Length -lt 25) { return $null }
     if ($Line[0] -ne '[') { return $null }
-    $date = $null; $text = $null
     if ($Line[5] -eq '-') {
         if ($Line -notmatch '^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\.\d{3}\] INFO\s+#\w+ TIMER\s+(.*)$') { return $null }
         $date = $Matches[1]; $text = $Matches[2]; $fmt = 'yyyy-MM-dd HH:mm:ss'
@@ -562,6 +561,11 @@ function Write-PSErrors {
     }
 }
 
+function Get-RegValue([string]$Key, [string]$Name) {
+    # One value from the registry, or $null. Much faster than Get-ItemProperty at the start.
+    try { return [Microsoft.Win32.Registry]::GetValue($Key, $Name, $null) } catch { return $null }
+}
+
 function Get-ScreenData {
     $list = @()
     foreach ($sc in [System.Windows.Forms.Screen]::AllScreens) {
@@ -575,18 +579,20 @@ function Write-SessionInfo {
     # Everything about this computer and this start, to find bugs that happen only on some PCs
     $p = [Diagnostics.Process]::GetCurrentProcess()
     $os = [ordered]@{}
-    try {
-        $cv = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
-        $os.name = [string]$cv.ProductName
-        $os.release = $(if ($cv.DisplayVersion) { [string]$cv.DisplayVersion } else { [string]$cv.ReleaseId })
-        $os.build = '{0}.{1}' -f $cv.CurrentBuild, $cv.UBR
-        if ($cv.CSDVersion) { $os.sp = [string]$cv.CSDVersion }
-    } catch { $os.name = [Environment]::OSVersion.VersionString }
+    $cv = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $name = Get-RegValue $cv 'ProductName'
+    if ($name) {
+        $os.name = [string]$name
+        $rel = Get-RegValue $cv 'DisplayVersion'
+        $os.release = $(if ($rel) { [string]$rel } else { [string](Get-RegValue $cv 'ReleaseId') })
+        $os.build = '{0}.{1}' -f (Get-RegValue $cv 'CurrentBuild'), (Get-RegValue $cv 'UBR')
+        $sp = Get-RegValue $cv 'CSDVersion'
+        if ($sp) { $os.sp = [string]$sp }
+    } else { $os.name = [Environment]::OSVersion.VersionString }
     $os.version = [Environment]::OSVersion.Version.ToString()
     $os.os64 = [Environment]::Is64BitOperatingSystem
     $os.process64 = [Environment]::Is64BitProcess
-    $net = ''
-    try { $net = [string](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction Stop).Release } catch { }
+    $net = [string](Get-RegValue 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' 'Release')
     $admin = $false
     try { $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { }
 
@@ -720,7 +726,7 @@ en = @{
     period = 'Period:'; thisWeek = 'This week'; thisMonth = 'This month'; allTime = 'All time'
     sTimers = 'Completed timers'; sTimerTime = 'Timer time'; sPomo = 'Pomodoro rounds'
     sFocus = 'Focus time (Pomodoro)'; sSw = 'Stopwatch time'; sCancel = 'Cancelled timers'
-    sLast7 = 'Last 7 days (minutes)'; statsNote = 'Counted from the log. Clearing the log resets the statistics.'
+    statsNote = 'Counted from the log. Clearing the log resets the statistics.'
     trayOpen = 'Open Timer'; trayCancel = 'Cancel timer'; trayExit = 'Exit'
     cancelQ = 'Cancel the timer?'; cancelled = 'Cancelled.'
     paused = 'PAUSED'
@@ -768,7 +774,6 @@ en = @{
     chkBeep = 'Red time in last 10 seconds'
     chkUpdates = 'Check for updates at start'
     btnUpdate = 'Check for updates now'
-    updAvailable = "Timer {0} is available. You have {1}.`n`n{2}`n`nUpdate now?"
     updHead = "Timer {0} is available. You have {1}.`nWhat is new since your version:"
     updNow = 'Update now'; updLater = 'Not now'
     newTitle = "What's new"
@@ -906,7 +911,7 @@ tr = @{
     period = 'Dönem:'; thisWeek = 'Bu hafta'; thisMonth = 'Bu ay'; allTime = 'Tüm zamanlar'
     sTimers = 'Tamamlanan zamanlayıcı'; sTimerTime = 'Zamanlayıcı süresi'; sPomo = 'Pomodoro turu'
     sFocus = 'Odak süresi (Pomodoro)'; sSw = 'Kronometre süresi'; sCancel = 'İptal edilen'
-    sLast7 = 'Son 7 gün (dakika)'; statsNote = 'Kayıttan hesaplanır. Kaydı temizlemek istatistikleri sıfırlar.'
+    statsNote = 'Kayıttan hesaplanır. Kaydı temizlemek istatistikleri sıfırlar.'
     trayOpen = "Timer'ı aç"; trayCancel = 'Zamanlayıcıyı iptal et'; trayExit = 'Çıkış'
     cancelQ = 'Zamanlayıcı iptal edilsin mi?'; cancelled = 'İptal edildi.'
     paused = 'DURAKLATILDI'
@@ -954,7 +959,6 @@ tr = @{
     chkBeep = 'Son 10 saniye kırmızı'
     chkUpdates = 'Açılışta güncellemeleri denetle'
     btnUpdate = 'Güncellemeleri şimdi denetle'
-    updAvailable = "Timer {0} çıktı. Sende {1} var.`n`n{2}`n`nŞimdi güncellensin mi?"
     updHead = "Timer {0} çıktı. Sende {1} var.`nSenin sürümünden bu yana gelenler:"
     updNow = 'Şimdi güncelle'; updLater = 'Sonra'
     newTitle = 'Yenilikler'
@@ -1092,7 +1096,7 @@ de = @{
     period = 'Zeitraum:'; thisWeek = 'Diese Woche'; thisMonth = 'Dieser Monat'; allTime = 'Gesamt'
     sTimers = 'Abgeschlossene Timer'; sTimerTime = 'Timer-Zeit'; sPomo = 'Pomodoro-Runden'
     sFocus = 'Fokuszeit (Pomodoro)'; sSw = 'Stoppuhr-Zeit'; sCancel = 'Abgebrochen'
-    sLast7 = 'Letzte 7 Tage (Minuten)'; statsNote = 'Aus dem Protokoll berechnet. Leeren setzt die Statistik zurück.'
+    statsNote = 'Aus dem Protokoll berechnet. Leeren setzt die Statistik zurück.'
     trayOpen = 'Timer öffnen'; trayCancel = 'Timer abbrechen'; trayExit = 'Beenden'
     cancelQ = 'Timer abbrechen?'; cancelled = 'Abgebrochen.'
     paused = 'PAUSIERT'
@@ -1140,7 +1144,6 @@ de = @{
     chkBeep = 'Rot in den letzten 10 Sek.'
     chkUpdates = 'Beim Start nach Updates suchen'
     btnUpdate = 'Jetzt nach Updates suchen'
-    updAvailable = "Timer {0} ist verfügbar. Du hast {1}.`n`n{2}`n`nJetzt aktualisieren?"
     updHead = "Timer {0} ist verfügbar. Du hast {1}.`nNeu seit deiner Version:"
     updNow = 'Jetzt aktualisieren'; updLater = 'Später'
     newTitle = 'Neuigkeiten'
@@ -1278,7 +1281,7 @@ ru = @{
     period = 'Период:'; thisWeek = 'Эта неделя'; thisMonth = 'Этот месяц'; allTime = 'За всё время'
     sTimers = 'Завершённые таймеры'; sTimerTime = 'Время таймеров'; sPomo = 'Циклы помодоро'
     sFocus = 'Время фокуса (помодоро)'; sSw = 'Время секундомера'; sCancel = 'Отменённые таймеры'
-    sLast7 = 'Последние 7 дней (минуты)'; statsNote = 'Считается по журналу. Очистка журнала сбрасывает статистику.'
+    statsNote = 'Считается по журналу. Очистка журнала сбрасывает статистику.'
     trayOpen = 'Открыть Timer'; trayCancel = 'Отменить таймер'; trayExit = 'Выход'
     cancelQ = 'Отменить таймер?'; cancelled = 'Отменено.'
     paused = 'ПАУЗА'
@@ -1326,7 +1329,6 @@ ru = @{
     chkBeep = 'Красный в последние 10 сек'
     chkUpdates = 'Проверять обновления при запуске'
     btnUpdate = 'Проверить обновления'
-    updAvailable = "Доступен Timer {0}. У вас {1}.`n`n{2}`n`nОбновить сейчас?"
     updHead = "Доступен Timer {0}. У вас {1}.`nНовое с вашей версии:"
     updNow = 'Обновить'; updLater = 'Позже'
     newTitle = 'Что нового'
@@ -1464,7 +1466,7 @@ zh = @{
     period = '时间段：'; thisWeek = '本周'; thisMonth = '本月'; allTime = '全部'
     sTimers = '已完成的计时'; sTimerTime = '计时时长'; sPomo = '番茄钟轮数'
     sFocus = '专注时长（番茄钟）'; sSw = '秒表时长'; sCancel = '已取消的计时'
-    sLast7 = '最近 7 天（分钟）'; statsNote = '根据日志统计。清除日志会重置统计。'
+    statsNote = '根据日志统计。清除日志会重置统计。'
     trayOpen = '打开 Timer'; trayCancel = '取消计时'; trayExit = '退出'
     cancelQ = '取消计时？'; cancelled = '已取消。'
     paused = '已暂停'
@@ -1512,7 +1514,6 @@ zh = @{
     chkBeep = '最后 10 秒显示红色'
     chkUpdates = '启动时检查更新'
     btnUpdate = '立即检查更新'
-    updAvailable = "Timer {0} 已发布。你的版本是 {1}。`n`n{2}`n`n现在更新吗？"
     updHead = "Timer {0} 已发布。你的版本是 {1}。`n自你的版本以来的新内容："
     updNow = '立即更新'; updLater = '以后'
     newTitle = '新内容'
@@ -1720,15 +1721,8 @@ function Show-Popup([string]$Text, [string]$Title = 'Timer') {
         return
     }
     Write-Log 'INFO' 'UI' 'Message box shown' ([ordered]@{ title = $Title; text = $Text })
-    $p = New-Object System.Windows.Forms.Form
-    $p.Text = $Title
+    $p = New-Dialog $Title 380 150 'CenterScreen'
     $p.TopMost = $true
-    $p.StartPosition = 'CenterScreen'
-    $p.FormBorderStyle = 'FixedDialog'
-    $p.MinimizeBox = $false; $p.MaximizeBox = $false
-    $p.ClientSize = New-Object System.Drawing.Size((S 380), (S 150))
-    $p.Icon = $script:AppIcon
-    $p.Font = $form.Font
     $l = New-Object System.Windows.Forms.Label
     $l.Text = $Text
     $l.Font = New-Object System.Drawing.Font('Segoe UI', 11)
@@ -1787,11 +1781,24 @@ function S([double]$Value) {
 }
 
 function New-Control($Type, $X, $Y, $W, $H, $Text) {
-    $c = New-Object $Type
-    $c.Location = New-Object System.Drawing.Point((S $X), (S $Y))
-    $c.Size = New-Object System.Drawing.Size((S $W), (S $H))
+    # (faster than New-Object, which is slow when the window has many controls)
+    $c = [Activator]::CreateInstance([type]$Type)
+    $c.SetBounds((S $X), (S $Y), (S $W), (S $H))
     if ($null -ne $Text) { $c.Text = $Text }
     return $c
+}
+
+function New-Dialog([string]$Title, $W, $H, [string]$Start = 'CenterParent') {
+    # A small fixed-size window (messages, questions, CMD Helper, setup)
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = $Title
+    $f.FormBorderStyle = 'FixedDialog'
+    $f.MinimizeBox = $false; $f.MaximizeBox = $false
+    $f.StartPosition = $Start
+    $f.ClientSize = New-Object System.Drawing.Size((S $W), (S $H))
+    $f.Icon = $script:AppIcon
+    $f.Font = $form.Font
+    return $f
 }
 
 function New-Number($X, $Y, $Min, $Max, $Value) {
@@ -1850,27 +1857,36 @@ function Set-TitleTheme($f) {
     if ($script:HasNative) { try { [TimerApp.Native]::DarkTitle($f.Handle, [bool]$script:Dark) } catch { } }
 }
 
+$script:FieldTypes = @{ TextBox = 1; ComboBox = 1; NumericUpDown = 1; ListBox = 1; DateTimePicker = 1 }
+
 function Set-ControlTheme($c) {
+    # The control and everything inside it. A list instead of calling itself: much faster
+    # in PowerShell (the main window has a few hundred controls).
     $p = $script:Pal
-    $type = $c.GetType().Name
-    if ($c -is [System.Windows.Forms.Form]) { Set-TitleTheme $c }
-    if ($type -match '^(TextBox|ComboBox|NumericUpDown|ListBox|DateTimePicker)$') {
-        $c.BackColor = $p.Field; $c.ForeColor = $p.Fore
-    } elseif ($type -eq 'Button') {
-        if ($script:Dark) {
-            $c.FlatStyle = 'Flat'
-            $c.FlatAppearance.BorderColor = $p.Muted
-            $c.BackColor = $p.Button
+    $todo = New-Object System.Collections.Generic.Stack[object]
+    $todo.Push($c)
+    while ($todo.Count -gt 0) {
+        $x = $todo.Pop()
+        $type = $x.GetType().Name
+        if ($x -is [System.Windows.Forms.Form]) { Set-TitleTheme $x }
+        if ($script:FieldTypes.ContainsKey($type)) {
+            $x.BackColor = $p.Field
+        } elseif ($type -eq 'Button') {
+            if ($script:Dark) {
+                $x.FlatStyle = 'Flat'
+                $x.FlatAppearance.BorderColor = $p.Muted
+                $x.BackColor = $p.Button
+            } else {
+                $x.FlatStyle = 'Standard'
+                $x.BackColor = [System.Drawing.SystemColors]::Control
+                $x.UseVisualStyleBackColor = $true
+            }
         } else {
-            $c.FlatStyle = 'Standard'
-            $c.BackColor = [System.Drawing.SystemColors]::Control
-            $c.UseVisualStyleBackColor = $true
+            $x.BackColor = $p.Back
         }
-        $c.ForeColor = $p.Fore
-    } else {
-        $c.BackColor = $p.Back; $c.ForeColor = $p.Fore
+        $x.ForeColor = $p.Fore
+        foreach ($child in $x.Controls) { $todo.Push($child) }
     }
-    foreach ($child in $c.Controls) { Set-ControlTheme $child }
 }
 
 function Set-Theme {
@@ -1890,6 +1906,14 @@ function Set-Theme {
 # ============================================================
 #  Language
 # ============================================================
+function Set-ComboItems($Combo, [object[]]$Items, [int]$Default = 0) {
+    # New texts for a list; the item that was selected stays selected
+    $i = $Combo.SelectedIndex
+    $Combo.Items.Clear()
+    [void]$Combo.Items.AddRange($Items)
+    $Combo.SelectedIndex = $(if ($i -ge 0) { $i } else { $Default })
+}
+
 function Set-Language([string]$Code) {
     if (-not $script:Lang.ContainsKey($Code)) { $Code = 'en' }
     $script:LangCode = $Code
@@ -1898,12 +1922,8 @@ function Set-Language([string]$Code) {
     $tabTimer.Text = T 'tabTimer'; $tabStats.Text = T 'tabStats'; $tabLog.Text = T 'tabLog'
     $tabTools.Text = T 'tabTools'; $tabAbout.Text = T 'tabAbout'
 
-    $grpMode.Text = ''
     $lblMode.Text = T 'mode'
-    $i = $cmbMode.SelectedIndex
-    $cmbMode.Items.Clear()
-    [void]$cmbMode.Items.AddRange(@((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess'), (T 'mProcStart'), (T 'mIdle'), (T 'mNetIdle')))
-    $cmbMode.SelectedIndex = [Math]::Max(0, $i)
+    Set-ComboItems $cmbMode @((T 'mCountdown'), (T 'mClock'), (T 'mPomo'), (T 'mStopwatch'), (T 'mProcess'), (T 'mProcStart'), (T 'mIdle'), (T 'mNetIdle'))
 
     $lblH.Text = T 'hours'; $lblM.Text = T 'minutes'; $lblS.Text = T 'seconds'
     $lblClockHint.Text = T 'clockHint'
@@ -1927,32 +1947,19 @@ function Set-Language([string]$Code) {
     $btnReport.Text = T 'report'
     $grpMore.Text = T 'grpMore'; $chkStartup.Text = T 'chkStartup'; $chkHotkeys.Text = T 'chkHotkeys'
     $lblMelody.Text = T 'melody'; $btnSoundFile.Text = T 'soundFile'
-    $mi = $cmbMelody.SelectedIndex
-    $cmbMelody.Items.Clear()
-    [void]$cmbMelody.Items.AddRange(@((T 'mel1'), (T 'mel2'), (T 'mel3'), (T 'melFile')))
-    $cmbMelody.SelectedIndex = [Math]::Max(0, $mi)
+    Set-ComboItems $cmbMelody @((T 'mel1'), (T 'mel2'), (T 'mel3'), (T 'melFile'))
     $btnExport.Text = T 'export'; $btnImport.Text = T 'import'; $btnUndoUpdate.Text = T 'undoUpdate'; $btnVersions.Text = T 'versions'
     Update-Buttons
 
     $lblPeriod.Text = T 'period'
-    $j = $cmbPeriod.SelectedIndex
-    $cmbPeriod.Items.Clear()
-    [void]$cmbPeriod.Items.AddRange(@((T 'thisWeek'), (T 'thisMonth'), (T 'allTime'), (T 'last30')))
-    $cmbPeriod.SelectedIndex = [Math]::Max(0, $j)
+    Set-ComboItems $cmbPeriod @((T 'thisWeek'), (T 'thisMonth'), (T 'allTime'), (T 'last30'))
     $lblStatsNote.Text = T 'statsNote'
-    $lblLast7.Text = ''
-    $ci = $cmbChart.SelectedIndex
-    $cmbChart.Items.Clear()
-    [void]$cmbChart.Items.AddRange(@((T 'chart7'), (T 'chart30')))
-    $cmbChart.SelectedIndex = [Math]::Max(0, $ci)
+    Set-ComboItems $cmbChart @((T 'chart7'), (T 'chart30'))
     $lblSProfiles.Text = T 'sProfiles'; $btnCsv.Text = T 'exportCsv'
     $lvProfiles.Columns[0].Text = T 'colProfile'; $lvProfiles.Columns[1].Text = T 'colTimers'; $lvProfiles.Columns[2].Text = T 'colTime'
 
     $btnLogRefresh.Text = T 'logRefresh'; $btnLogClear.Text = T 'logClear'; $btnLogOpen.Text = T 'logOpen'
-    $lf = $cmbLogFilter.SelectedIndex
-    $cmbLogFilter.Items.Clear()
-    [void]$cmbLogFilter.Items.AddRange(@((T 'lfAll'), (T 'lfNoDebug'), (T 'lfTimers'), (T 'lfWarn')))
-    $cmbLogFilter.SelectedIndex = $(if ($lf -ge 0) { $lf } else { 1 })
+    Set-ComboItems $cmbLogFilter @((T 'lfAll'), (T 'lfNoDebug'), (T 'lfTimers'), (T 'lfWarn')) 1
 
     $btnAbort.Text = T 'abort';     $script:ToolHelp[0].Text = T 'abortHelp'
     $btnRestore.Text = T 'restore'; $script:ToolHelp[1].Text = T 'restoreHelp'
@@ -1961,15 +1968,9 @@ function Set-Language([string]$Code) {
     Update-InstallRow
     $lblAccent.Text = T 'accent'; $chkGame.Text = T 'chkGame'; $tips.SetToolTip($chkGame, (T 'gameTip'))
     $chkAwake.Text = T 'chkAwake'; $chkWake.Text = T 'chkWake'; $tips.SetToolTip($chkWake, (T 'wakeTip')); $lblVolume.Text = T 'volume'
-    $ai = $cmbAccent.SelectedIndex
-    $cmbAccent.Items.Clear()
-    foreach ($a in $script:Accents) { [void]$cmbAccent.Items.Add((T $a.Key)) }
-    $cmbAccent.SelectedIndex = [Math]::Max(0, $(if ($ai -ge 0) { $ai } else { $script:AccentIndex }))
+    Set-ComboItems $cmbAccent @($script:Accents | ForEach-Object { T $_.Key }) ([Math]::Max(0, $script:AccentIndex))
     $grpMini.Text = T 'grpMini'; $lblMiniSize.Text = T 'miniSize'; $lblOpacity.Text = T 'miniOpacity'; $chkClickThrough.Text = T 'miniClick'
-    $si = $cmbMiniSize.SelectedIndex
-    $cmbMiniSize.Items.Clear()
-    [void]$cmbMiniSize.Items.AddRange(@((T 'sizeS'), (T 'sizeM'), (T 'sizeL')))
-    $cmbMiniSize.SelectedIndex = $(if ($si -ge 0) { $si } else { 1 })
+    Set-ComboItems $cmbMiniSize @((T 'sizeS'), (T 'sizeM'), (T 'sizeL')) 1
     $grpSettings.Text = T 'grpSettings'; $lblLanguage.Text = T 'language'; $chkDark.Text = T 'dark'
     $chkUpdates.Text = T 'chkUpdates'; $btnUpdate.Text = T 'btnUpdate'
 
@@ -2206,9 +2207,11 @@ function Save-Settings([switch]$Backup) {
 function Read-SettingsFile([string]$Path) {
     if (-not (Test-Path $Path)) { Write-Log 'INFO' 'SETTINGS' 'No settings file' ([ordered]@{ file = $Path }); return $null }
     try {
-        $o = Get-Content -Path $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        $raw = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+        $o = $(if ($raw.Trim()) { $raw | ConvertFrom-Json })
         Write-Log 'INFO' 'SETTINGS' 'Settings file read' ([ordered]@{ file = $Path; bytes = (Get-Item -LiteralPath $Path).Length })
-        Write-Log 'DEBUG' 'SETTINGS' 'Settings file content' ([ordered]@{ json = ($o | ConvertTo-Json -Compress) })
+        # The text as it is, on one line (making the JSON again only for the log was slow)
+        Write-Log 'DEBUG' 'SETTINGS' 'Settings file content' ([ordered]@{ json = ($raw -replace '\s*\r?\n\s*', '').Trim() })
         return $o
     } catch {
         $d = Get-ErrorData $_; $d.file = $Path
@@ -2241,10 +2244,6 @@ function Use-Settings($o) {
         if ($null -ne $o.miniSize -and [int]$o.miniSize -ge 0 -and [int]$o.miniSize -le 2) { $cmbMiniSize.SelectedIndex = [int]$o.miniSize }
         if ($null -ne $o.miniOpacity) { $trkOpacity.Value = [Math]::Max(40, [Math]::Min(100, [int]$o.miniOpacity)) }
         if ($null -ne $o.clickThrough) { $chkClickThrough.Checked = [bool]$o.clickThrough }
-        $script:Loading = $false
-        $lblOpacityVal.Text = "$($trkOpacity.Value)%"
-        $lblVolumeVal.Text = "$($trkVolume.Value)%"
-        $script:Loading = $true
         if ($null -ne $o.days) { Set-ClockDays ([string]$o.days) }
         if ($o.idleMin) { $nudIdleMin.Value = [Math]::Max(1, [Math]::Min(1440, [int]$o.idleMin)) }
         if ($o.netKb) { $nudNetKb.Value = [Math]::Max(1, [Math]::Min(100000, [int]$o.netKb)) }
@@ -2287,14 +2286,7 @@ function Restore-Settings {
 #  CMD Helper window
 # ============================================================
 function Show-CmdHelper {
-    $f = New-Object System.Windows.Forms.Form
-    $f.Text = T 'helperTitle'
-    $f.FormBorderStyle = 'FixedDialog'
-    $f.MinimizeBox = $false; $f.MaximizeBox = $false
-    $f.StartPosition = 'CenterParent'
-    $f.ClientSize = New-Object System.Drawing.Size((S 490), (S 380))
-    $f.Icon = $script:AppIcon
-    $f.Font = $form.Font
+    $f = New-Dialog (T 'helperTitle') 490 380
 
     $f.Controls.Add((New-Control System.Windows.Forms.Label 10 10 470 20 (T 'helperQ')))
     $rows = @(@('link', 'hLink'), @('file', 'hFile'), @('kill', 'hKill'), @('loop', 'hLoop'),
@@ -2906,8 +2898,7 @@ function Update-Display {
     $t = 'Timer ' + $text + ' - ' + $lblStatus.Text
     if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
     $tray.Text = $t
-    Set-TaskbarProgress 2 ($script:Total - ($script:EndTime - (Get-Date)).TotalSeconds) $script:Total
-
+    Set-TaskbarProgress 2 ($script:Total - $msLeft / 1000) $script:Total
 
     if ($secs -le 0) { Complete-Phase }
 }
@@ -2956,19 +2947,15 @@ function Set-MiniStyle {
 function Show-Mini([switch]$NoActivate) {
     Set-MiniStyle
     $miniTime.Text = $lblTime.Text
-    if (-not $script:MiniPos) {
-        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-        $script:MiniPos = New-Object System.Drawing.Point(($wa.Right - $mini.Width - 20), ($wa.Bottom - $mini.Height - 20))
-    }
-    # Keep it on a screen
+    # First time, or no longer on a screen: bottom right of the main screen
+    $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $corner = New-Object System.Drawing.Point(($wa.Right - $mini.Width - 20), ($wa.Bottom - $mini.Height - 20))
+    if (-not $script:MiniPos) { $script:MiniPos = $corner }
     $onScreen = $false
     foreach ($s in [System.Windows.Forms.Screen]::AllScreens) {
         if ($s.WorkingArea.Contains($script:MiniPos)) { $onScreen = $true }
     }
-    if (-not $onScreen) {
-        $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-        $script:MiniPos = New-Object System.Drawing.Point(($wa.Right - $mini.Width - 20), ($wa.Bottom - $mini.Height - 20))
-    }
+    if (-not $onScreen) { $script:MiniPos = $corner }
     $mini.Location = $script:MiniPos
     $form.Hide()
     if ($NoActivate -and $script:HasNative) {
@@ -3161,12 +3148,17 @@ function Clear-TimerLog {
     Update-LogView
 }
 
+function Get-WaitLines([int]$WaitPid, [int]$MaxSeconds) {
+    # Start of the small .cmd scripts below: wait until Timer (process $WaitPid) has closed
+    return @('@echo off', 'set n=0', ':wait', 'timeout /t 1 /nobreak >nul', 'set /a n+=1',
+        ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss {1} goto wait' -f $WaitPid, $MaxSeconds))
+}
+
 function Start-CleanupAfterExit([string[]]$Paths, [string]$Folder, [bool]$WholeFolder) {
     # Timer.exe (and its folder) are in use while Timer runs. A small script waits until
     # this Timer has really closed (also while a message box is still open), then deletes them.
     $cmdFile = Join-Path $env:TEMP ('timer_cleanup_{0}.cmd' -f $PID)
-    $lines = @('@echo off', 'set n=0', ':wait', 'timeout /t 1 /nobreak >nul', 'set /a n+=1',
-        ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 900 goto wait' -f $PID))
+    $lines = Get-WaitLines $PID 900
     foreach ($f in $Paths) { $lines += ('del /f /q "{0}" >nul 2>&1' -f $f) }
     if ($Folder) {
         # Without /s, rd removes the folder only when it is empty (other files stay)
@@ -3252,7 +3244,7 @@ function Get-FileSha256([string]$Path) {
     $sha = [Security.Cryptography.SHA256]::Create()
     $fs = [IO.File]::OpenRead($Path)
     try { $hash = $sha.ComputeHash($fs) } finally { $fs.Close(); $sha.Dispose() }
-    return (($hash | ForEach-Object { $_.ToString('x2') }) -join '')
+    return [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
 }
 
 function Test-Update([switch]$Manual) {
@@ -3340,14 +3332,8 @@ function Get-ReleaseNotes([string]$Json, [string]$From, [string]$To, [string]$Fa
 
 function Show-TextDialog([string]$Title, [string]$Head, [string]$Body, [switch]$YesNo) {
     # A window with a heading and a long text that can be scrolled. With -YesNo: returns $true for Yes.
-    $f = New-Object System.Windows.Forms.Form
-    $f.Text = $Title
-    $f.FormBorderStyle = 'FixedDialog'; $f.MinimizeBox = $false; $f.MaximizeBox = $false
-    $f.StartPosition = 'CenterScreen'
+    $f = New-Dialog $Title 470 440 'CenterScreen'
     $f.TopMost = $true
-    $f.ClientSize = New-Object System.Drawing.Size((S 470), (S 440))
-    $f.Icon = $script:AppIcon
-    $f.Font = $form.Font
     $h = New-Control System.Windows.Forms.Label 12 10 446 50 $Head
     $t = New-Control System.Windows.Forms.TextBox 12 64 446 320 $Body
     $t.Multiline = $true; $t.ReadOnly = $true; $t.ScrollBars = 'Vertical'
@@ -3422,13 +3408,7 @@ function Get-UpdateScriptLines([string]$Target, [string]$New, [string]$Tag, [int
     $dir = Split-Path -Parent $Target
     $pending = Join-Path $dir 'timer.update-pending'
     $failed = Join-Path $dir 'timer.update-failed'
-    $lines = @(
-        '@echo off',
-        'set n=0',
-        ':wait',
-        'timeout /t 1 /nobreak >nul',
-        'set /a n+=1',
-        ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $WaitPid),
+    $lines = (Get-WaitLines $WaitPid 120) + @(
         ('copy /y "{0}" "{0}.old" >nul 2>&1' -f $Target),
         ('move /y "{0}" "{1}" >nul 2>&1 || (if %n% lss 150 goto wait)' -f $New, $Target))
     $newVer = $null
@@ -3451,6 +3431,13 @@ function Get-UpdateScriptLines([string]$Target, [string]$New, [string]$Tag, [int
     }
     $lines += 'del "%~f0"'
     return $lines
+}
+
+function Start-TimerScript([string]$Path) {
+    # Opens Timer.ps1 again (after an update or going back), with Timer.bat when it is there
+    $bat = Join-Path $script:Root 'Timer.bat'
+    if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
+    else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$Path`"" }
 }
 
 function Install-Update($Rel, [string]$Tag) {
@@ -3494,9 +3481,7 @@ function Install-Update($Rel, [string]$Tag) {
                 Copy-Item -LiteralPath $u.Target -Destination ($u.Target + '.old') -Force
                 Move-Item -LiteralPath $u.New -Destination $u.Target -Force
                 Write-Log 'INFO' 'UPDATE' 'Timer.ps1 replaced (old one kept as Timer.ps1.old)' ([ordered]@{ target = $u.Target })
-                $bat = Join-Path $script:Root 'Timer.bat'
-                if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
-                else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$($u.Target)`"" }
+                Start-TimerScript $u.Target
             }
         } catch {
             Write-Log 'ERROR' 'UPDATE' 'Update failed' (Get-ErrorData $_)
@@ -3556,8 +3541,9 @@ function Install-Timer([bool]$Desktop) {
     if (-not (Test-Path $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $dst = Join-Path $dir 'Timer.exe'
     Write-Log 'INFO' 'INSTALL' 'Installing' ([ordered]@{ from = $env:TIMER_EXE; to = $dst; desktop_shortcut = $Desktop })
-    if ($env:TIMER_EXE -ine $dst -and (Get-OtherTimers $dst)) {
-        Write-Log 'WARN' 'INSTALL' 'Installed Timer is open, install stopped' ([ordered]@{ pids = ((Get-OtherTimers $dst) | ForEach-Object { $_.Id }) })
+    $others = $(if ($env:TIMER_EXE -ine $dst) { Get-OtherTimers $dst })
+    if ($others) {
+        Write-Log 'WARN' 'INSTALL' 'Installed Timer is open, install stopped' ([ordered]@{ pids = ($others | ForEach-Object { $_.Id }) })
         throw (T 'closeTimerFirst')
     }
     if ($env:TIMER_EXE -ine $dst) { Copy-Item -LiteralPath $env:TIMER_EXE -Destination $dst -Force; Write-Log 'DEBUG' 'INSTALL' 'Timer.exe copied' }
@@ -3596,14 +3582,7 @@ function Remove-InstallInfo {
 
 function Show-Setup {
     # TimerSetup.exe: a small window that installs Timer for this user
-    $f = New-Object System.Windows.Forms.Form
-    $f.Text = T 'setupTitle'
-    $f.FormBorderStyle = 'FixedDialog'
-    $f.MinimizeBox = $false; $f.MaximizeBox = $false
-    $f.StartPosition = 'CenterScreen'
-    $f.ClientSize = New-Object System.Drawing.Size((S 440), (S 190))
-    $f.Icon = $script:AppIcon
-    $f.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $f = New-Dialog (T 'setupTitle') 440 190 'CenterScreen'
     $l = New-Control System.Windows.Forms.Label 15 15 410 70 (TF 'setupText' $script:Version $script:InstallDir)
     $c = New-Control System.Windows.Forms.CheckBox 15 95 410 24 (T 'setupDesktop')
     $c.Checked = $true
@@ -3770,8 +3749,7 @@ function Update-ExtraTimes {
 $script:RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 
 function Test-Startup {
-    if (-not (Test-Path $script:RunKey)) { return $false }
-    try { return [bool](Get-ItemProperty -Path $script:RunKey).CanOnderTimer } catch { return $false }
+    return [bool](Get-RegValue 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run' 'CanOnderTimer')
 }
 
 function Set-Startup([bool]$On) {
@@ -3958,17 +3936,12 @@ function Undo-Update {
     Write-Log 'INFO' 'UPDATE' 'Going back to the previous version' ([ordered]@{ from = $script:Version; file = $old })
     if ($env:TIMER_EXE) {
         $cmdFile = Join-Path $env:TEMP ('timer_undo_{0}.cmd' -f $PID)
-        $lines = @('@echo off', 'set n=0', ':wait', 'timeout /t 1 /nobreak >nul', 'set /a n+=1',
-            ('tasklist /fi "PID eq {0}" 2>nul | find " {0} " >nul && if %n% lss 120 goto wait' -f $PID),
-            ('move /y "{0}" "{1}" >nul 2>&1' -f $old, $target),
-            ('start "" "{0}"' -f $target), 'del "%~f0"')
+        $lines = (Get-WaitLines $PID 120) + @(('move /y "{0}" "{1}" >nul 2>&1' -f $old, $target), ('start "" "{0}"' -f $target), 'del "%~f0"')
         [IO.File]::WriteAllLines($cmdFile, [string[]]$lines, $script:Oem)
         Start-Process cmd.exe -ArgumentList "/c `"$cmdFile`"" -WindowStyle Hidden
     } else {
         Move-Item -LiteralPath $old -Destination $target -Force
-        $bat = Join-Path $script:Root 'Timer.bat'
-        if (Test-Path $bat) { Start-Process -FilePath $bat -WorkingDirectory $script:Root -WindowStyle Hidden }
-        else { Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$target`"" }
+        Start-TimerScript $target
     }
     $script:ExitReason = 'went back to the previous version'
     $script:Deleted = $true
@@ -3986,13 +3959,7 @@ function Show-Versions {
         $rels = $json | ConvertFrom-Json
         $rels = @($rels | Where-Object { $_.tag_name -and -not $_.draft })
         if ($rels.Count -eq 0) { return }
-        $f = New-Object System.Windows.Forms.Form
-        $f.Text = T 'versions'
-        $f.FormBorderStyle = 'FixedDialog'; $f.MinimizeBox = $false; $f.MaximizeBox = $false
-        $f.StartPosition = 'CenterParent'
-        $f.ClientSize = New-Object System.Drawing.Size((S 400), (S 170))
-        $f.Icon = $script:AppIcon
-        $f.Font = $form.Font
+        $f = New-Dialog (T 'versions') 400 170
         $l = New-Control System.Windows.Forms.Label 12 10 376 70 (T 'verText')
         $c = New-Control System.Windows.Forms.ComboBox 12 86 376 24 $null
         $c.DropDownStyle = 'DropDownList'
@@ -4135,8 +4102,8 @@ $pnlIdle = New-Control System.Windows.Forms.Panel 8 52 440 96 $null
 $lblIdleMin = New-Control System.Windows.Forms.Label 5 11 75 20 ''
 $nudIdleMin = New-Number 82 8 1 1440 10
 $lblNetKb = New-Control System.Windows.Forms.Label 150 11 95 20 ''
-$nudNetKb = New-Control System.Windows.Forms.NumericUpDown 248 8 70 24 $null
-$nudNetKb.Minimum = 1; $nudNetKb.Maximum = 100000; $nudNetKb.Value = 100
+$nudNetKb = New-Number 248 8 1 100000 100
+$nudNetKb.Width = S 70
 $lblIdleHint = New-Control System.Windows.Forms.Label 5 40 430 52 ''
 $pnlIdle.Controls.AddRange(@($lblIdleMin, $nudIdleMin, $lblNetKb, $nudNetKb, $lblIdleHint))
 $nudIdleMin.Add_ValueChanged({ Request-Save }); $nudNetKb.Add_ValueChanged({ Request-Save })
@@ -4227,12 +4194,10 @@ $r = New-StatRow 128; $lblSFocus = $r[0];     $valFocus = $r[1]
 $r = New-StatRow 154; $lblSSw = $r[0];        $valSw = $r[1]
 $r = New-StatRow 180; $lblSCancel = $r[0];    $valCancel = $r[1]
 
-$lblLast7 = New-Control System.Windows.Forms.Label 10 220 455 20 ''
-$lblLast7.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 $pnlChart = New-Control System.Windows.Forms.Panel 10 244 455 230 $null
 # Double buffering stops flicker while drawing the chart
 $pnlChart.GetType().GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($pnlChart, $true, $null)
-$lblStatsNote = New-Control System.Windows.Forms.Label 10 486 455 34 ''
+$lblStatsNote = New-Control System.Windows.Forms.Label 10 670 455 34 ''
 $cmbChart = New-Control System.Windows.Forms.ComboBox 285 216 180 24 $null
 $cmbChart.DropDownStyle = 'DropDownList'
 $lblSProfiles = New-Control System.Windows.Forms.Label 10 482 300 20 ''
@@ -4241,8 +4206,7 @@ $lvProfiles = New-Control System.Windows.Forms.ListView 10 504 455 120 $null
 $lvProfiles.View = 'Details'; $lvProfiles.FullRowSelect = $true; $lvProfiles.HeaderStyle = 'Nonclickable'
 [void]$lvProfiles.Columns.Add('', (S 255)); [void]$lvProfiles.Columns.Add('', (S 80)); [void]$lvProfiles.Columns.Add('', (S 95))
 $btnCsv = New-Control System.Windows.Forms.Button 10 632 180 30 ''
-$lblStatsNote.Location = New-Object System.Drawing.Point((S 10), (S 670))
-$tabStats.Controls.AddRange(@($lblLast7, $cmbChart, $pnlChart, $lblSProfiles, $lvProfiles, $btnCsv, $lblStatsNote))
+$tabStats.Controls.AddRange(@($cmbChart, $pnlChart, $lblSProfiles, $lvProfiles, $btnCsv, $lblStatsNote))
 
 # ---------- Log tab ----------
 $lblLogInfo = New-Control System.Windows.Forms.Label 10 10 265 20 ''
@@ -4346,6 +4310,7 @@ $script:WhatsNew = @"
 WHAT'S NEW IN 7.1
 - Added a list of everything new since your version when updating
 - Added a "What's new" window after an update from an older version
+- Added optimisations
 - Fixed the statistics log line when there is one result
 
 WHAT'S NEW IN 7.0
@@ -4837,37 +4802,29 @@ $ticker.Add_Tick({
     if ($script:LogDirty -and $form.Visible -and $tabs.SelectedTab -eq $tabLog -and ($now - $script:LogViewAt).TotalMilliseconds -ge 700) { Update-LogView }
 })
 
-# Mini window: drag to move, double-click to go back
-$miniTime.Add_MouseDown({
-    param($s, $e)
-    if ($e.Button -eq 'Left') { $script:Drag = New-Object System.Drawing.Point($e.X, $e.Y) }
-})
-$miniTime.Add_MouseMove({
-    param($s, $e)
-    if ($script:Drag -and $e.Button -eq 'Left') {
-        $p = [System.Windows.Forms.Control]::MousePosition
-        $mini.Location = New-Object System.Drawing.Point(($p.X - $script:Drag.X), ($p.Y - $script:Drag.Y))
-    }
-})
-$miniTime.Add_MouseUp({
-    if ($script:Drag) { Write-Log 'DEBUG' 'MINI' 'Mini timer moved' ([ordered]@{ pos = "$($mini.Left),$($mini.Top)" }) }
-    $script:Drag = $null
-    $script:MiniPos = $mini.Location
-    Request-Save
-})
-$miniTime.Add_DoubleClick({ Show-MainWindow })
-# The info line of the mini timer works like the time (drag, double-click, menu)
+# Mini window: drag to move, double-click to go back.
+# The info line of the mini timer works like the time (drag, double-click, menu).
 $miniInfo.ContextMenuStrip = $miniMenu
-$miniInfo.Add_MouseDown({ param($s, $e); if ($e.Button -eq 'Left') { $script:Drag = New-Object System.Drawing.Point($e.X, $e.Y) } })
-$miniInfo.Add_MouseMove({
-    param($s, $e)
-    if ($script:Drag -and $e.Button -eq 'Left') {
-        $p = [System.Windows.Forms.Control]::MousePosition
-        $mini.Location = New-Object System.Drawing.Point(($p.X - $script:Drag.X), ($p.Y - $script:Drag.Y))
-    }
-})
-$miniInfo.Add_MouseUp({ $script:Drag = $null; $script:MiniPos = $mini.Location; Request-Save })
-$miniInfo.Add_DoubleClick({ Show-MainWindow })
+foreach ($mc in $miniTime, $miniInfo) {
+    $mc.Add_MouseDown({
+        param($s, $e)
+        if ($e.Button -eq 'Left') { $script:Drag = New-Object System.Drawing.Point($e.X, $e.Y) }
+    })
+    $mc.Add_MouseMove({
+        param($s, $e)
+        if ($script:Drag -and $e.Button -eq 'Left') {
+            $p = [System.Windows.Forms.Control]::MousePosition
+            $mini.Location = New-Object System.Drawing.Point(($p.X - $script:Drag.X), ($p.Y - $script:Drag.Y))
+        }
+    })
+    $mc.Add_MouseUp({
+        if ($script:Drag) { Write-Log 'DEBUG' 'MINI' 'Mini timer moved' ([ordered]@{ pos = "$($mini.Left),$($mini.Top)" }) }
+        $script:Drag = $null
+        $script:MiniPos = $mini.Location
+        Request-Save
+    })
+    $mc.Add_DoubleClick({ Show-MainWindow })
+}
 $miniOpen.Add_Click({ Show-MainWindow })
 $miniPause.Add_Click({ Switch-Pause })
 $miniCancel.Add_Click({ Stop-Timer })
@@ -4966,11 +4923,8 @@ if ($saved -and $saved.lang -and $script:Lang.ContainsKey([string]$saved.lang)) 
 
 # Theme: saved one, else the Windows app theme
 $script:Dark = $false
-try {
-    # Get-ItemProperty works on PowerShell 3 too (Get-ItemPropertyValue needs 5)
-    $light = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).AppsUseLightTheme
-    if ($null -ne $light) { $script:Dark = ([int]$light -eq 0) }
-} catch { }
+$light = Get-RegValue 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme'
+if ($null -ne $light) { $script:Dark = ([int]$light -eq 0) }
 if ($saved -and $null -ne $saved.dark) { $script:Dark = [bool]$saved.dark }
 if ($saved -and $null -ne $saved.accent) { $script:AccentIndex = [Math]::Max(0, [Math]::Min(5, [int]$saved.accent)) }
 Write-Log 'INFO' 'SETTINGS' 'Language and theme chosen' ([ordered]@{
