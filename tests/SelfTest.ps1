@@ -216,6 +216,14 @@ function Start-SelfTest {
                   $chkTop.Checked = $true; Assert-Test $form.TopMost 'window on top' $null
                   $chkTop.Checked = $false; Assert-Test (-not $form.TopMost) 'window not on top' $null
                   Update-Stats; Assert-Test ([bool]$lblStreak.Text) 'today and streak shown' ([ordered]@{ text = $lblStreak.Text }) } },
+        @{ Name = 'daily goal and close to tray'
+           Do = { $nudGoal.Value = 30; Update-Stats
+                  Assert-Test ($lblStreak.Text -match '/') 'daily goal shown' ([ordered]@{ text = $lblStreak.Text })
+                  $nudGoal.Value = 0
+                  $chkCloseTray.Checked = $true; $form.Close()
+                  Assert-Test (-not $form.IsDisposed -and -not $form.Visible) 'close button keeps Timer in the tray' $null
+                  Show-MainWindow; $chkCloseTray.Checked = $false
+                  Assert-Test $form.Visible 'window back from the tray' $null } },
         @{ Name = 'clean-up after closing'
            Do = { $d = Join-Path $script:Root 'cleanup-test'
                   [void](New-Item -ItemType Directory -Path $d -Force)

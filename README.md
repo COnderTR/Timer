@@ -27,8 +27,8 @@ click **More info** and then **Run anyway**.
 - Several commands in a row (`;;`), game mode (no message boxes in full-screen apps)
 - Automatic updates: Timer checks the GitHub releases at start and can update itself
 - Snooze button, +1 / -1 minute while running, a warning before the end, repeating alarm
-- `SPEAK:` command that reads a text aloud, window on top, today's time and streak in Statistics
-- Languages: English, Türkçe, Deutsch (beta), Русский (beta), 简体中文 (beta), Español (beta), Français (beta)
+- `SPEAK:` command that reads a text aloud, window on top, today's time, streak and daily goal in Statistics, close to tray, cancel without asking
+- Languages: English, Türkçe, Deutsch (beta), Русский (beta), 简体中文 (beta), Español (beta), Français (beta), Italiano (beta), Português (beta), 日本語 (beta)
 
 ## Requirements
 
