@@ -1836,7 +1836,7 @@ fr = @{
     ready = 'Prêt.'; mode = 'Mode :'
     mCountdown = 'Compte à rebours'; mClock = 'À une heure'; mPomo = 'Pomodoro'; mStopwatch = 'Chronomètre'; mProcess = 'Quand un programme se ferme'
     hours = 'heures'; minutes = 'minutes'; seconds = 'secondes'
-    clockHint = 'S’exécute à cette heure (demain si elle est passée)'
+    clockHint = "S'exécute à cette heure (demain si elle est passée)"
     pWork = 'Travail (min)'; pBreak = 'Pause (min)'; pLong = 'Longue pause'; pRounds = 'Tours (0 = sans fin)'
     lapItem = 'Tour {0}    {1}    (+{2})'
     procLabel = 'Programme :'; procRefresh = 'Actualiser'
@@ -1845,10 +1845,10 @@ fr = @{
     procStartHint = 'Timer attend que ce programme démarre (une nouvelle copie), puis exécute la commande.'
     procStartWaiting = 'En attente du démarrage de {0}'
     endPStartCmd = '{0} a démarré. Exécution de la commande.'; endPStartNo = '{0} a démarré. Timer arrêté.'
-    chkAwake = 'Garder le PC éveillé pendant qu’un minuteur tourne'
+    chkAwake = "Garder le PC éveillé pendant qu'un minuteur tourne"
     minShort = '{0} min'
-    daysTip = 'Coche des jours pour n’exécuter que ces jours-là. Aucun jour coché : la prochaine fois que l’heure arrive.'
-    mIdle = 'Quand le PC n’est pas utilisé'
+    daysTip = "Coche des jours pour n'exécuter que ces jours-là. Aucun jour coché : la prochaine fois que l'heure arrive."
+    mIdle = "Quand le PC n'est pas utilisé"
     mNetIdle = 'Quand les téléchargements sont finis'
     idleMin = 'Minutes :'
     netKb = 'Sous Ko/s :'
@@ -1856,8 +1856,8 @@ fr = @{
     netHint = 'Lance-le pendant un téléchargement. Timer attend que le réseau soit plus lent que cela pendant ces minutes, puis exécute la commande.'
     idleWaiting = 'En attente de {0} min sans utilisation'
     netWaiting = 'En attente de {0} min de réseau calme'
-    endIdleCmd = 'Le PC n’a pas été utilisé pendant {0} min. Exécution de la commande.'
-    endIdleNo = 'Le PC n’a pas été utilisé pendant {0} min. Timer arrêté.'
+    endIdleCmd = "Le PC n'a pas été utilisé pendant {0} min. Exécution de la commande."
+    endIdleNo = "Le PC n'a pas été utilisé pendant {0} min. Timer arrêté."
     endNetCmd = 'Le réseau est resté calme pendant {0} min. Exécution de la commande.'
     endNetNo = 'Le réseau est resté calme pendant {0} min. Timer arrêté.'
     tabExtra = 'Autres minuteurs'
@@ -1866,7 +1866,7 @@ fr = @{
     exCmd = 'Commande :'
     exAdd = 'Ajouter et démarrer'
     exRemove = 'Retirer'
-    exHint = 'Ces minuteurs tournent en même temps que le minuteur principal. Quand l’un se termine, il affiche un message et exécute sa commande. Ils continuent après la réouverture de Timer.'
+    exHint = "Ces minuteurs tournent en même temps que le minuteur principal. Quand l'un se termine, il affiche un message et exécute sa commande. Ils continuent après la réouverture de Timer."
     colName = 'Nom'
     colLeft = 'Reste'
     colEnds = 'Fin'
@@ -1884,11 +1884,11 @@ fr = @{
     exportCsv = 'Exporter en CSV'
     csvSaved = "Enregistré :`n{0}"
     report = 'Signaler un problème'
-    reportDone = "Un fichier pour le rapport a été enregistré sur ton bureau :`n{0}`n`nEnvoie-le à la personne qui t’aide avec Timer."
+    reportDone = "Un fichier pour le rapport a été enregistré sur ton bureau :`n{0}`n`nEnvoie-le à la personne qui t'aide avec Timer."
     grpMore = 'Plus'
     chkStartup = 'Démarrer Timer avec Windows (zone de notification)'
     chkHotkeys = 'Raccourcis partout : Ctrl+Alt+F9 ouvrir, F10 pause, F11 mini'
-    melody = 'Son d’alarme :'
+    melody = "Son d'alarme :"
     mel1 = 'Mélodie'
     mel2 = 'Doux'
     mel3 = 'Cloches'
@@ -1898,18 +1898,18 @@ fr = @{
     import = 'Importer les réglages'
     importQ = 'Remplacer tes réglages et profils par ceux de ce fichier ?'
     imported = 'Réglages et profils importés.'
-    importBad = 'Ce fichier n’est pas un fichier de réglages de Timer.'
+    importBad = "Ce fichier n'est pas un fichier de réglages de Timer."
     undoUpdate = 'Revenir à la version précédente'
-    undoQ = 'Revenir de {0} à la version d’avant ? Timer se ferme et ouvre l’ancienne version.'
-    noOld = 'Il n’y a pas de version précédente. Elle est gardée après chaque mise à jour.'
+    undoQ = "Revenir de {0} à la version d'avant ? Timer se ferme et ouvre l'ancienne version."
+    noOld = "Il n'y a pas de version précédente. Elle est gardée après chaque mise à jour."
     versions = 'Installer une autre version...'
-    verText = 'Choisis la version à installer. Timer se ferme et l’ouvre. (Une ancienne version peut proposer à nouveau la plus récente : réponds Non ou désactive les mises à jour.)'
+    verText = "Choisis la version à installer. Timer se ferme et l'ouvre. (Une ancienne version peut proposer à nouveau la plus récente : réponds Non ou désactive les mises à jour.)"
     verInstall = 'Installer'
-    updWentBack = 'La version {0} n’a pas démarré, Timer est donc revenu à la {1}. Elle ne sera plus proposée d’elle-même.'
+    updWentBack = "La version {0} n'a pas démarré, Timer est donc revenu à la {1}. Elle ne sera plus proposée d'elle-même."
     installedQ = "Timer est aussi installé sur ce PC :`n{0}`n`nOuvrir le Timer installé au lieu de cette copie ?"
-    volume = 'Volume de l’alarme :'
+    volume = "Volume de l'alarme :"
     chkWake = 'Réveiller le PC quand le temps est écoulé'
-    wakeTip = 'Ne fonctionne que si les minuteurs de réveil sont autorisés dans les options d’alimentation de Windows. Pas depuis la veille prolongée ni PC éteint.'
+    wakeTip = "Ne fonctionne que si les minuteurs de réveil sont autorisés dans les options d'alimentation de Windows. Pas depuis la veille prolongée ni PC éteint."
     cmdLabel = 'Commande à la fin du temps (vide = seulement prévenir) :'; cmdHelper = 'Aide CMD...'
     chkTray = 'Réduire dans la zone de notification'; chkPopup = 'Message à la fin du temps'
     grpProfile = 'Profils'; profChoose = '(choisir un profil)'; saveAs = 'Enregistrer sous...'; delete = 'Supprimer'
@@ -1918,7 +1918,7 @@ fr = @{
     logRefresh = 'Actualiser'; logClear = 'Effacer le journal'; logOpen = 'Ouvrir dans le Bloc-notes'
     logInfo = 'Plus récent en premier. Taille : {0} octets'; logEmpty = 'Le journal est vide.'
     lfAll = 'Tout'; lfNoDebug = 'Sans détails'; lfTimers = 'Minuteurs seulement'; lfWarn = 'Problèmes seulement'
-    abort = 'Annuler l’arrêt'; abortHelp = 'Stoppe un arrêt ou un redémarrage lancé par un minuteur.'
+    abort = "Annuler l'arrêt"; abortHelp = 'Stoppe un arrêt ou un redémarrage lancé par un minuteur.'
     restore = 'Restaurer les réglages'; restoreHelp = 'Revient aux réglages utilisés avant le dernier démarrage.'
     folder = 'Ouvrir le dossier'; folderHelp = 'Ouvre le dossier où se trouvent Timer et ses fichiers.'
     del = 'Supprimer Timer'; delHelp = 'Supprime Timer, les réglages, les profils et le journal. Irréversible.'
@@ -1930,27 +1930,27 @@ fr = @{
     trayOpen = 'Ouvrir Timer'; trayCancel = 'Annuler le minuteur'; trayExit = 'Quitter'
     cancelQ = 'Annuler le minuteur ?'; cancelled = 'Annulé.'
     paused = 'EN PAUSE'
-    countdownLabel = 'Compte à rebours'; untilLabel = 'Jusqu’à {0}'
+    countdownLabel = 'Compte à rebours'; untilLabel = "Jusqu'à {0}"
     pomoWork = 'TRAVAIL'; pomoBreak = 'PAUSE'; pomoLong = 'LONGUE PAUSE'
     pomoLabel = 'Pomodoro - {0} {1}   (faits : {2})'
     pomoFinished = 'Pomodoro terminé. Tours de travail faits : {0}'
     pomoShort = 'Tour de travail fini. Fais une courte pause.'; pomoLongMsg = 'Beau travail. Fais une longue pause.'
     breakOver = 'La pause est finie. Au travail.'
     swRunning = 'Chronomètre'; swStopped = 'Chronomètre arrêté : {0}'
-    procWaiting = 'En attente de la fermeture de {0}'; procNotRunning = '{0} ne tourne pas. Lance d’abord le programme.'
-    procEnter = 'Choisis ou tape le nom d’un programme.'
+    procWaiting = 'En attente de la fermeture de {0}'; procNotRunning = "{0} ne tourne pas. Lance d'abord le programme."
+    procEnter = "Choisis ou tape le nom d'un programme."
     needTime = 'Indique une durée supérieure à 0 seconde.'
-    runningClose = 'Un minuteur tourne. Fermer quand même ?'; stopFirst = 'Arrête d’abord le minuteur.'
-    noBackup = 'Il n’y a pas encore de sauvegarde des anciens réglages.'; restoreQ = 'Restaurer les réglages précédents ?'
+    runningClose = 'Un minuteur tourne. Fermer quand même ?'; stopFirst = "Arrête d'abord le minuteur."
+    noBackup = "Il n'y a pas encore de sauvegarde des anciens réglages."; restoreQ = 'Restaurer les réglages précédents ?'
     restored = 'Réglages précédents restaurés.'
     profName = 'Nom du profil :'; saveProfile = 'Enregistrer le profil'; overwriteQ = "Remplacer le profil '{0}' ?"
     deleteProfQ = "Supprimer le profil '{0}' ?"; profSaved = 'Profil enregistré : {0}'; profLoaded = 'Profil chargé : {0}'
     profNo = 'Les réglages Pomodoro et Chronomètre sont enregistrés automatiquement. Les profils servent aux autres modes.'
-    shutCancelled = 'Arrêt programmé annulé.'; noShutdown = 'Aucun arrêt n’était programmé.'
+    shutCancelled = 'Arrêt programmé annulé.'; noShutdown = "Aucun arrêt n'était programmé."
     clearLogQ = 'Effacer tout le journal ?'
     deleteQ = "Ceci supprime Timer de ce dossier :`n{0}`n`nLe programme, tes réglages, tes profils et le journal disparaîtront. Cette action est irréversible.`n`nEn es-tu sûr ?"
     deleted = "Bon... Timer est supprimé. :'("
-    trayBalloon = 'Timer tourne toujours ici. Double-clique sur cette icône pour l’ouvrir.'
+    trayBalloon = "Timer tourne toujours ici. Double-clique sur cette icône pour l'ouvrir."
     helperTitle = 'Aide CMD'; helperQ = 'Que doit-il se passer à la fin du temps ?'
     hLink = 'Ouvrir un lien'; hFile = 'Lancer un fichier'; hKill = 'Fermer un programme'; hLoop = 'Relancer le minuteur (boucle)'
     hSleep = 'Mise en veille'; hPower = 'Arrêter / redémarrer'; hMsg = 'Message'; hLock = 'Verrouiller le PC'
@@ -1962,14 +1962,14 @@ fr = @{
     aProfiles = 'Profils'; aLog = 'Taille du journal'; bytes = 'octets'
     tabTools = 'Réglages'
     grpSettings = 'Général'
-    chkSound = 'Mélodie d’alarme à la fin du temps'
+    chkSound = "Mélodie d'alarme à la fin du temps"
     lapHint = 'Appuie sur Tour (L) pour enregistrer un tour.'
     endTimeCmd = 'Le temps est écoulé. Exécution de la commande.'
     endTimeNo = 'Le temps est écoulé. Timer arrêté.'
     endClockCmd = 'Il est {0}. Exécution de la commande.'
     endClockNo = 'Il est {0}. Timer arrêté.'
-    endProcCmd = '{0} s’est fermé. Exécution de la commande.'
-    endProcNo = '{0} s’est fermé. Timer arrêté.'
+    endProcCmd = "{0} s'est fermé. Exécution de la commande."
+    endProcNo = "{0} s'est fermé. Timer arrêté."
     endLoop = 'Le temps est écoulé. On recommence.'
     chkBeep = 'Temps en rouge les 10 dernières secondes'
     chkUpdates = 'Chercher les mises à jour au démarrage'
@@ -1982,11 +1982,11 @@ fr = @{
     updFailed = "Impossible de chercher les mises à jour.`n`n{0}"
     updDownloading = 'Téléchargement de Timer {0}...'
     updNoFile = 'Le fichier de mise à jour est introuvable dans la publication.'
-    updBadHash = 'Le fichier téléchargé ne correspond pas à la publication (SHA-256). Il n’a pas été installé.'
+    updBadHash = "Le fichier téléchargé ne correspond pas à la publication (SHA-256). Il n'a pas été installé."
     hAppend = 'Ajouter après la commande actuelle (;;)'
     chkGame = 'Mode jeu : pas de messages dans les jeux en plein écran'
     gameTip = "Seul le vrai plein écran (exclusif) compte.`nLe plein écran fenêtré ou sans bordure ne compte pas."
-    accent = 'Couleur d’accent :'
+    accent = "Couleur d'accent :"
     acTeal = 'Sarcelle'
     acBlue = 'Bleu'
     acGreen = 'Vert'
@@ -1999,7 +1999,7 @@ fr = @{
     sizeM = 'Moyenne'
     sizeL = 'Grande'
     miniOpacity = 'Opacité :'
-    miniClick = 'Clic au travers (ouvrir Timer depuis l’icône de notification)'
+    miniClick = "Clic au travers (ouvrir Timer depuis l'icône de notification)"
     install = 'Installer Timer'
     installHelp = 'Ajoute Timer au menu Démarrer et aux applications Windows, où il peut être désinstallé.'
     installed = 'Installé'
@@ -2010,22 +2010,22 @@ fr = @{
     setupDesktop = 'Créer un raccourci sur le bureau'
     setupInstall = 'Installer'
     setupDone = 'Timer est installé. Tu le trouveras dans le menu Démarrer.'
-    setupFailed = "L’installation a échoué.`n`n{0}"
+    setupFailed = "L'installation a échoué.`n`n{0}"
     uninstallQ = "Désinstaller Timer ?`n`nLe programme, tes réglages, tes profils et le journal seront supprimés."
     uninstalled = 'Timer a été désinstallé.'
-    closeTimerFirst = 'Timer est ouvert. Ferme-le d’abord, puis réessaie.'
+    closeTimerFirst = "Timer est ouvert. Ferme-le d'abord, puis réessaie."
     cmdTip = "Plusieurs commandes : mets ;; entre elles.`nExemple : MSG: Fini ;; shutdown /s /t 60`nLOOP relance le minuteur."
     addMin = '+1 min'; subMin = '-1 min'
     snooze = 'Rappel dans {0} min'; snoozeName = 'Rappel'
     warnLeft = 'Encore {0} min - {1}'
     grpAlerts = 'Alertes et fenêtre'
     warnBefore = 'Prévenir avant la fin (min) :'
-    warnTip = '0 = désactivé. Une notification s’affiche ce nombre de minutes avant la fin.'
+    warnTip = "0 = désactivé. Une notification s'affiche ce nombre de minutes avant la fin."
     snoozeMin = 'Bouton de rappel (min) :'
     snoozeTip = '0 = pas de bouton de rappel dans le message.'
     chkTop = 'Garder la fenêtre de Timer au premier plan'
-    chkRepeat = 'Répéter l’alarme jusqu’à la fermeture du message (1 min max.)'
-    todayStreak = 'Aujourd’hui : {0}   Série : {1} jours'
+    chkRepeat = "Répéter l'alarme jusqu'à la fermeture du message (1 min max.)"
+    todayStreak = "Aujourd'hui : {0}   Série : {1} jours"
     hSpeak = 'Lire un texte à voix haute'; defSpeak = 'Le temps est écoulé.'
     speakTip = 'SPEAK: texte lit le texte à voix haute.'
     keysTime = '+ / - = une minute de plus / de moins (Compte à rebours et Pomodoro).'
