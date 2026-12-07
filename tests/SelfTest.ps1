@@ -31,10 +31,6 @@ function Start-SelfTest {
                $l = Get-LastLogLine 'DONE   COUNTDOWN 1 '
                $late = 9999; if ($l -match 'late_ms=(-?\d+)') { $late = [int]$Matches[1] }
                Assert-Test ($late -lt 60) 'countdown ends on time' ([ordered]@{ late_ms = $late }) } },
-        @{ Name = 'LOOP'; Timeout = 8
-           Do = { Set-CountdownValue 1; $cmbCommand.Text = 'LOOP'; Start-Timer }
-           Until = { $script:LoopCount -ge 2 }
-           Check = { Stop-Timer; Assert-Test ($script:State -eq 'idle') 'LOOP repeats and stops' ([ordered]@{ loops = $script:LoopCount }) } },
         @{ Name = 'pause and resume'; Timeout = 3
            Do = {
                Set-CountdownValue 5; $cmbCommand.Text = ''; Start-Timer
