@@ -141,12 +141,15 @@ namespace TimerApp
             return on;
         }
 
-        public void AddSnoozeTimer(string text)
+        public void AddSnoozeTimer(string command, string text)
         {
+            // The snoozed timer runs the same command again when it ends (LOOP is left out).
+            // Without a command it shows the message again.
             int mins = Math.Max(1, (int)nudSnooze.Value);
             int secs = mins * 60;
-            if (string.IsNullOrEmpty(text)) text = T("defMsg");
-            var x = new Extra { Name = T("snoozeName"), End = DateTime.Now.AddSeconds(secs), Cmd = "MSG: " + text, Total = secs };
+            string cmd = string.Join(" ;; ", Core.SplitCommands(command ?? "").Where(p => !IsLoop(p)));
+            if (cmd == "") cmd = "MSG: " + (string.IsNullOrEmpty(text) ? T("defMsg") : text);
+            var x = new Extra { Name = T("snoozeName"), End = DateTime.Now.AddSeconds(secs), Cmd = cmd, Total = secs };
             Extras.Add(x);
             Log.Write("INFO", "TIMER", string.Format("START  EXTRA {0} s", secs), new LD { { "run", 0 }, { "profile", x.Name }, { "command", x.Cmd }, { "ends", x.End }, { "snooze", true } });
             UpdateExtraList();
@@ -181,7 +184,7 @@ namespace TimerApp
                 if ((m = Regex.Match(part, @"^MSG:\s*(.*)$", RegexOptions.IgnoreCase)).Success)
                 {
                     Log.Write("INFO", "CMD", "Part is a message", new LD { { "part", n }, { "of", parts.Count }, { "text", m.Groups[1].Value } });
-                    ShowPopup(m.Groups[1].Value, "Timer", true);
+                    ShowPopup(m.Groups[1].Value, "Timer", true, command);
                 }
                 else if ((m = Regex.Match(part, @"^SPEAK:\s*(.*)$", RegexOptions.IgnoreCase)).Success)
                 {
@@ -989,7 +992,7 @@ namespace TimerApp
             Log.Write("DEBUG", "TIMER", "Timer end", new LD { { "run", RunId }, { "mode", RunMode }, { "parts", parts.Count }, { "message", isMsg },
                 { "windows_commands", runs }, { "loop", loop }, { "popup", chkPopup.Checked }, { "text", text } });
             PlayAlarm(!loop && (chkPopup.Checked || isMsg));
-            if (chkPopup.Checked && !isMsg) ShowPopup(text, "Timer", !loop);
+            if (chkPopup.Checked && !isMsg) ShowPopup(text, "Timer", !loop, cmd);
             else if (!chkPopup.Checked) ShowBalloon(text);
             if (cmd != "") TimerLog("RUN    " + cmd, new LD { { "parts", parts.Count }, { "loop", loop } });
             if (loop)
@@ -1612,7 +1615,7 @@ namespace TimerApp
                 string text = TF("exDone", x.Name);
                 if (!hasMsg)
                 {
-                    if (chkPopup.Checked) ShowPopup(text, "Timer", true); else ShowBalloon(text);
+                    if (chkPopup.Checked) ShowPopup(text, "Timer", true, x.Cmd); else ShowBalloon(text);
                 }
                 RunCommand(x.Cmd);
             }

@@ -16,7 +16,7 @@ namespace TimerApp
     {
         public static readonly List<Form> OpenPopups = new List<Form>();
 
-        public void ShowPopup(string text, string title = "Timer", bool snooze = false)
+        public void ShowPopup(string text, string title = "Timer", bool snooze = false, string snoozeCmd = "")
         {
             // A small window on top of everything. It does not stop the timer.
             // In game mode during a full-screen app: no message box, the mini timer shows instead.
@@ -38,14 +38,14 @@ namespace TimerApp
             b.SetBounds(S(140), S(106), S(100), S(32));
             b.Click += (s, e) => p.Close();
             p.Controls.AddRange(new Control[] { l, b });
-            // Snooze: the same message again after a few minutes (as one of More timers)
+            // Snooze: the timer's command runs again after a few minutes (as one of More timers)
             int mins = (int)nudSnooze.Value;
             if (snooze && mins > 0)
             {
                 b.SetBounds(S(60), S(106), S(110), S(32));
-                var z = new RoundButton { Text = TF("snooze", mins), AutoEllipsis = true, Tag = text };
+                var z = new RoundButton { Text = TF("snooze", mins), AutoEllipsis = true };
                 z.SetBounds(S(180), S(106), S(140), S(32));
-                z.Click += (s, e) => { AddSnoozeTimer((string)z.Tag); p.Close(); };
+                z.Click += (s, e) => { AddSnoozeTimer(snoozeCmd, text); p.Close(); };
                 p.Controls.Add(z);
             }
             p.AcceptButton = b;

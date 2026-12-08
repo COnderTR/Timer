@@ -249,9 +249,13 @@ namespace TimerApp
                 new Step { Name = "snooze",
                     Do = () => {
                         int n0 = f.Extras.Count;
-                        f.AddSnoozeTimer("self test");
+                        f.AddSnoozeTimer("", "self test");
                         var x = f.Extras[f.Extras.Count - 1];
-                        Assert(f.Extras.Count == n0 + 1 && x.Cmd == "MSG: self test" && x.Total == (int)f.nudSnooze.Value * 60, "snooze adds a timer", new LD { { "cmd", x.Cmd }, { "total", x.Total } });
+                        Assert(f.Extras.Count == n0 + 1 && x.Cmd == "MSG: self test" && x.Total == (int)f.nudSnooze.Value * 60, "snooze without a command shows the message again", new LD { { "cmd", x.Cmd }, { "total", x.Total } });
+                        f.Extras.RemoveAt(f.Extras.Count - 1);
+                        f.AddSnoozeTimer("shutdown /a ;; LOOP ;; MSG: hi", "self test");
+                        x = f.Extras[f.Extras.Count - 1];
+                        Assert(x.Cmd == "shutdown /a ;; MSG: hi", "snooze runs the timer's command again (without LOOP)", new LD { { "cmd", x.Cmd } });
                         f.Extras.RemoveAt(f.Extras.Count - 1); f.UpdateExtraList(); f.SetKeepAwake(f.State != "idle");
                         int before = Application.OpenForms.Count;
                         f.ShowPopup("self test", "Timer", true);
