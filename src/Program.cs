@@ -14,12 +14,12 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Timer")]
-[assembly: AssemblyDescription("Timer 9.1 by CanOnder")]
+[assembly: AssemblyDescription("Timer 9.2 by CanOnder")]
 [assembly: AssemblyProduct("Timer")]
 [assembly: AssemblyCompany("Can Onder")]
 [assembly: AssemblyCopyright("Can Onder 2021-2026")]
-[assembly: AssemblyVersion("9.1.0.0")]
-[assembly: AssemblyFileVersion("9.1.0.0")]
+[assembly: AssemblyVersion("9.2.0.0")]
+[assembly: AssemblyFileVersion("9.2.0.0")]
 
 namespace TimerApp
 {

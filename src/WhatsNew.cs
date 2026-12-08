@@ -2,6 +2,14 @@
 namespace TimerApp {
     static class WhatsNew {
         public const string Text =
+            "WHAT'S NEW IN 9.2\n" +
+            "- Added modern scroll bars (dark in the dark theme)\n" +
+            "- Added a notification when the Windows clock is changed while a timer runs\n" +
+            "- Removed the page name that popped up over the page bar\n" +
+            "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
+            "- Fixed the Start button not working after the Windows clock was changed\n" +
+            "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
+            "\n" +
             "WHAT'S NEW IN 9.1\n" +
             "- Added a new design: cards, round buttons, switches and day chips\n" +
             "- Added a bar under the time that fills up while the timer runs\n" +
@@ -9,10 +17,6 @@ namespace TimerApp {
             "- Added a title bar in the color of the page bar (Windows 11)\n" +
             "- Added round corners to the mini timer (Windows 11)\n" +
             "- Added the Timer website: condertr.github.io/Timer\n" +
-            "- Added modern scroll bars (dark in the dark theme)\n" +
-            "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
-            "- Fixed the Start button not working after the Windows clock was changed\n" +
-            "- Fixed timers and the stopwatch going wrong when the Windows clock is changed (a notification tells it)\n" +
             "\n" +
             "WHAT'S NEW IN 9.0\n" +
             "- Added a new Timer written in C#: it opens faster and uses less memory\n" +
