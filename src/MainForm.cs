@@ -742,7 +742,6 @@ namespace TimerApp
             {
                 var b = NavButtons[i];
                 b.Text = tabs.TabPages[i].Text;
-                tips.SetToolTip(b, b.Text);
                 bool on = tabs.SelectedIndex == i;
                 if (b.Checked != on) b.Checked = on;
                 b.BackColor = p.Nav;
