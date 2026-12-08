@@ -663,7 +663,6 @@ namespace TimerApp
                 Control x = todo.Peek().Key;
                 bool card = todo.Pop().Value || x is GroupBox || x is Tile;
                 if (x is Form) SetTitleTheme((Form)x);
-                if (x is ComboBox) ((ComboBox)x).FlatStyle = FlatStyle.Flat;
                 if (x is TextBox && ((TextBox)x).BorderStyle == BorderStyle.None) x.BackColor = p.Card;
                 else if (x is TextBox || x is ComboBox || x is NumericUpDown || x is ListBox || x is DateTimePicker || x is ListView) x.BackColor = p.Field;
                 else if (x is Button)

@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timer by CanOnder — the timer that does things when time is up</title>
+<meta name="description" content="Free Windows timer: shut down, sleep, lock, open a link or show a message on a countdown, at a time, or when a program closes. 0.4 MB, 10 languages, automatic updates.">
+<meta property="og:title" content="Timer by CanOnder">
+<meta property="og:description" content="The free Windows timer that does things when time is up.">
+<meta property="og:image" content="https://condertr.github.io/Timer/img/dark-0.png">
+<link rel="icon" href="img/icon.png">
+<style>
+:root{
+  --bg:#0d0e11; --bg2:#14161b; --card:#181a20; --card2:#1e2129; --line:#2a2e38;
+  --fg:#f2f3f5; --muted:#9aa0ab; --accent:#4dd0e1; --accent2:#7c8cff; --ok:#3ddc97;
+  --r:18px; --maxw:1140px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg);line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+img{max-width:100%;display:block}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
+.glow{position:fixed;inset:-20vh -10vw auto auto;width:70vw;height:70vh;background:radial-gradient(closest-side,rgba(77,208,225,.16),transparent 70%);pointer-events:none;z-index:0;filter:blur(10px)}
+.glow.b{inset:auto auto -25vh -15vw;background:radial-gradient(closest-side,rgba(124,140,255,.13),transparent 70%)}
+header,main,footer{position:relative;z-index:1}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:20;backdrop-filter:saturate(160%) blur(14px);-webkit-backdrop-filter:saturate(160%) blur(14px);background:rgba(13,14,17,.72);border-bottom:1px solid rgba(255,255,255,.06)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:18px;letter-spacing:-.01em}
+.brand svg{width:28px;height:28px}
+.links{display:flex;gap:22px;margin-left:8px;color:var(--muted);font-size:14.5px}
+.links a:hover{color:var(--fg)}
+.spacer{flex:1}
+.lang{display:flex;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.lang button{background:none;border:0;color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;cursor:pointer}
+.lang button.on{background:var(--card2);color:var(--fg)}
+.btn{display:inline-flex;align-items:center;gap:10px;border-radius:12px;padding:12px 20px;font-weight:600;font-size:15.5px;border:1px solid transparent;cursor:pointer;transition:transform .15s ease,box-shadow .2s ease,background .2s;white-space:nowrap}
+.btn svg{width:18px;height:18px}
+.btn.primary{background:linear-gradient(135deg,var(--accent),#38b6c8);color:#06272c;box-shadow:0 10px 30px -10px rgba(77,208,225,.65),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.primary:hover{transform:translateY(-2px);box-shadow:0 16px 40px -12px rgba(77,208,225,.8),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.ghost{background:rgba(255,255,255,.04);border-color:var(--line);color:var(--fg)}
+.btn.ghost:hover{background:rgba(255,255,255,.08)}
+.btn.small{padding:8px 14px;font-size:14px;border-radius:10px}
+
+/* hero */
+.hero{padding:84px 0 40px}
+.hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-radius:999px;background:rgba(77,208,225,.08);border:1px solid rgba(77,208,225,.25);color:#bdf2f8;font-size:13px;font-weight:600}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(61,220,151,.18);display:inline-block}
+h1{font-size:clamp(38px,5.4vw,64px);line-height:1.04;letter-spacing:-.035em;font-weight:750;margin:20px 0 18px}
+h1 .grad{background:linear-gradient(100deg,var(--accent) 10%,var(--accent2) 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:18.5px;color:var(--muted);max-width:560px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin:30px 0 18px}
+.meta{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13.5px}
+.meta span{display:flex;align-items:center;gap:6px}
+.meta svg{width:15px;height:15px;color:var(--accent)}
+.sub{font-size:13px;color:var(--muted);margin-top:10px}
+.sub a{color:var(--fg);border-bottom:1px dashed var(--line)}
+
+/* demo */
+.demo{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:28px;padding:28px;box-shadow:0 40px 80px -40px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.02) inset;position:relative}
+.demo .bar{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin-bottom:6px}
+.demo .bar b{color:var(--fg);font-weight:600}
+.demo .dots{margin-left:auto;display:flex;gap:6px}.demo .dots i{width:9px;height:9px;border-radius:50%;background:var(--line);display:block}
+.ring{position:relative;width:min(300px,70vw);aspect-ratio:1;margin:12px auto 18px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .track{stroke:#262a33}
+.ring .prog{stroke:url(#g);stroke-linecap:round;transition:stroke-dashoffset .25s linear;filter:drop-shadow(0 0 10px rgba(77,208,225,.45))}
+.ring .time{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .time b{font-size:clamp(44px,7vw,62px);font-weight:650;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ring .time small{color:var(--muted);font-size:13.5px;margin-top:2px;max-width:70%;text-align:center}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.chip{background:var(--bg2);border:1px solid var(--line);color:var(--fg);border-radius:999px;padding:7px 14px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:.15s}
+.chip:hover{border-color:var(--accent)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#06272c}
+.demo .row{display:flex;gap:10px;justify-content:center;margin-top:14px}
+.toast{position:absolute;left:50%;bottom:-18px;transform:translate(-50%,20px);opacity:0;background:#20242d;border:1px solid var(--line);border-radius:14px;padding:12px 16px;display:flex;gap:10px;align-items:center;font-size:14px;box-shadow:0 20px 40px -10px rgba(0,0,0,.6);transition:.35s cubic-bezier(.2,.9,.3,1.3);white-space:nowrap}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast i{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+
+/* sections */
+section{padding:90px 0}
+.eyebrow{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+h2{font-size:clamp(30px,3.6vw,44px);letter-spacing:-.03em;line-height:1.1;margin:10px 0 14px;font-weight:720}
+.sec-lead{color:var(--muted);font-size:17px;max-width:640px}
+.center{text-align:center}.center .sec-lead{margin:0 auto}
+
+/* screenshots */
+.shots{margin-top:40px;display:grid;grid-template-columns:260px 1fr;gap:28px;align-items:center}
+.tabs{display:flex;flex-direction:column;gap:10px}
+.tab{text-align:left;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:16px;padding:16px 18px;cursor:pointer;font:inherit;transition:.2s}
+.tab b{display:block;font-size:15.5px}
+.tab span{color:var(--muted);font-size:13.5px}
+.tab.on{border-color:rgba(77,208,225,.55);background:linear-gradient(180deg,rgba(77,208,225,.10),rgba(77,208,225,.02))}
+.theme{display:flex;gap:8px;margin-top:6px}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;min-height:560px;border-radius:28px;background:radial-gradient(60% 60% at 50% 40%,rgba(77,208,225,.14),transparent 70%),var(--bg2);border:1px solid var(--line);overflow:hidden;padding:30px}
+.stage img{width:auto;max-height:640px;border-radius:10px;box-shadow:0 40px 80px -30px rgba(0,0,0,.85),0 0 0 1px rgba(255,255,255,.06);transition:opacity .25s ease,transform .35s ease}
+.stage img.fade{opacity:0;transform:scale(.985)}
+
+/* features */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:44px}
+.f{background:linear-gradient(180deg,var(--card),rgba(24,26,32,.6));border:1px solid var(--line);border-radius:var(--r);padding:24px;transition:transform .2s,border-color .2s}
+.f:hover{transform:translateY(-4px);border-color:#3a4050}
+.f .ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(77,208,225,.1);color:var(--accent);margin-bottom:16px}
+.f .ic svg{width:22px;height:22px}
+.f h3{font-size:17px;margin-bottom:6px;letter-spacing:-.01em}
+.f p{color:var(--muted);font-size:14.5px}
+.f.wide{grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:center}
+.modes{display:flex;flex-wrap:wrap;gap:8px}
+.modes span{background:var(--bg2);border:1px solid var(--line);padding:6px 11px;border-radius:999px;font-size:13px;color:#d6dae2}
+code{font-family:"Cascadia Code",Consolas,monospace;font-size:12.5px;background:var(--bg2);border:1px solid var(--line);padding:2px 6px;border-radius:6px;color:#cfe9ee}
+
+/* stats strip */
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:10px}
+.strip div{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:22px}
+.strip b{display:block;font-size:30px;letter-spacing:-.02em;background:linear-gradient(100deg,var(--fg),#b9c3d6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.strip span{color:var(--muted);font-size:14px}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:40px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:26px;position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;top:22px;right:22px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--bg2);border:1px solid var(--line);color:var(--accent)}
+.step h3{font-size:17px;margin-bottom:6px}
+.step p{color:var(--muted);font-size:14.5px}
+
+/* faq */
+.faq{max-width:820px;margin:40px auto 0;display:flex;flex-direction:column;gap:12px}
+details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 22px}
+summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--accent);font-size:22px;line-height:1;transition:transform .2s}
+details[open] summary:after{transform:rotate(45deg)}
+details p{color:var(--muted);margin-top:10px;font-size:15px}
+
+/* final */
+.final{margin:20px auto 0;max-width:var(--maxw);border-radius:32px;padding:64px 32px;text-align:center;background:radial-gradient(80% 120% at 50% 0%,rgba(77,208,225,.20),transparent 60%),linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line)}
+.final h2{margin-top:0}
+.final .cta{justify-content:center}
+
+footer{padding:50px 0 60px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding-top:28px}
+footer a:hover{color:var(--fg)}
+
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+
+@media (max-width:960px){
+  .hero .wrap,.shots{grid-template-columns:1fr}
+  .grid{grid-template-columns:1fr 1fr}.f.wide{grid-column:span 2;grid-template-columns:1fr}
+  .strip{grid-template-columns:1fr 1fr}.steps{grid-template-columns:1fr}
+  .links{display:none}
+  .tabs{flex-direction:row;flex-wrap:wrap}.tab{flex:1 1 140px}
+  .stage{min-height:auto}
+}
+@media (max-width:600px){
+  .grid{grid-template-columns:1fr}.f.wide{grid-column:auto}
+  .nav .btn{display:none}
+  section{padding:64px 0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.reveal{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<div class="glow"></div><div class="glow b"></div>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Timer">
+      <svg viewBox="0 0 32 32" fill="none" stroke="#4dd0e1" stroke-width="2.2" stroke-linecap="round"><circle cx="16" cy="18" r="11"/><path d="M16 18V11M13 3h6M25 8l2-2"/></svg>
+      Timer
+    </a>
+    <nav class="links">
+      <a href="#features" data-i18n="navFeatures">Features</a>
+      <a href="#screens" data-i18n="navScreens">Screenshots</a>
+      <a href="#install" data-i18n="navInstall">Install</a>
+      <a href="#faq" data-i18n="navFaq">FAQ</a>
+      <a href="https://github.com/COnderTR/Timer" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <div class="spacer"></div>
+    <div class="lang" role="group" aria-label="Language">
+      <button data-lang="en" class="on">EN</button><button data-lang="tr">TR</button>
+    </div>
+    <a class="btn primary small dl" href="https://github.com/COnderTR/Timer/releases/latest/download/TimerSetup.exe" data-i18n="navDownload">Download</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="pill"><i></i><span id="verPill">Timer 9.1</span> · <span data-i18n="pillFree">free for Windows</span></span>
+        <h1><span data-i18n="h1a">The timer that</span> <span class="grad" data-i18n="h1b">does things</span> <span data-i18n="h1c">when time is up.</span></h1>
+        <p class="lead" data-i18n="lead">Shut down, sleep, lock, open a link or show a message — on a countdown, at a set time, or when a program closes. Tiny, fast and made for everyday use.</p>
+        <div class="cta">
+          <a class="btn primary dl" href="https://github.com/COnderTR/Timer/releases/latest/download/TimerSetup.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>
+            <span data-i18n="ctaDownload">Download for Windows</span>
+          </a>
+          <a class="btn ghost" href="https://github.com/COnderTR/Timer" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+            <span data-i18n="ctaGithub">Source on GitHub</span>
+          </a>
+        </div>
+        <div class="meta">
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg><span data-i18n="m1">Windows 7 – 11</span></span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg><span id="sizeMeta">0.4 MB</span></span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg><span data-i18n="m3">10 languages</span></span>
+          <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg><span data-i18n="m4">No ads, no account</span></span>
+        </div>
+        <p class="sub"><span data-i18n="portable">Prefer no install?</span> <a class="dlp" href="https://github.com/COnderTR/Timer/releases/latest/download/Timer.exe" data-i18n="portableLink">Get the portable Timer.exe</a></p>
+      </div>
+
+      <div class="demo reveal" aria-label="Live demo">
+        <div class="bar"><b data-i18n="demoTitle">Try it here</b> · <span data-i18n="demoSub">a live countdown</span><div class="dots"><i></i><i></i><i></i></div></div>
+        <div class="ring">
+          <svg viewBox="0 0 120 120">
+            <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c8cff"/><stop offset="1" stop-color="#4dd0e1"/></linearGradient></defs>
+            <circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="8"/>
+            <circle class="prog" id="prog" cx="60" cy="60" r="52" fill="none" stroke-width="8" stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+          </svg>
+          <div class="time"><b id="clock">00:10</b><small id="clockSub" data-i18n="demoReady">Pick a time and press Start</small></div>
+        </div>
+        <div class="chips" id="chips">
+          <button class="chip" data-s="5">5 s</button>
+          <button class="chip on" data-s="10">10 s</button>
+          <button class="chip" data-s="30">30 s</button>
+          <button class="chip" data-s="60">1 min</button>
+        </div>
+        <div class="row">
+          <button class="btn primary small" id="startBtn" data-i18n="demoStart">Start</button>
+          <button class="btn ghost small" id="resetBtn" data-i18n="demoReset">Reset</button>
+        </div>
+        <div class="toast" id="toast"><i></i><span data-i18n="demoToast">Time is out — in the app this could shut down your PC.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <div class="center reveal">
+        <div class="eyebrow" data-i18n="scrEyebrow">A closer look</div>
+        <h2 data-i18n="scrTitle">Clean, modern, and light or dark.</h2>
+        <p class="sec-lead" data-i18n="scrLead">Cards, round buttons and switches, a progress bar under the time, and colors you can pick. It follows the Windows theme by itself.</p>
+      </div>
+      <div class="shots reveal">
+        <div class="tabs">
+          <button class="tab on" data-shot="0"><b data-i18n="t0">Timer</b><span data-i18n="t0s">Eight modes and a command for the end</span></button>
+          <button class="tab" data-shot="4"><b data-i18n="t1">Settings</b><span data-i18n="t1s">Theme, colors, alerts, mini timer</span></button>
+          <button class="tab" data-shot="2"><b data-i18n="t2">Statistics</b><span data-i18n="t2s">Tiles, streak and a chart of your days</span></button>
+          <div class="theme">
+            <button class="chip on" data-theme="dark" data-i18n="dark">Dark</button>
+            <button class="chip" data-theme="light" data-i18n="light">Light</button>
+          </div>
+        </div>
+        <div class="stage"><img id="shot" src="img/dark-0.png" alt="Timer window" width="496" height="683"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="reveal">
+        <div class="eyebrow" data-i18n="featEyebrow">Features</div>
+        <h2 data-i18n="featTitle">Small app. A lot inside.</h2>
+        <p class="sec-lead" data-i18n="featLead">Everything you expect from a timer, plus the things you only find out you needed once you have them.</p>
+      </div>
+      <div class="grid">
+        <div class="f wide reveal">
+          <div>
+            <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 13V9M9 2h6"/></svg></div>
+            <h3 data-i18n="f1">Eight timer modes</h3>
+            <p data-i18n="f1p">Count down, run until a clock time on chosen days, focus with Pomodoro, or wait for something to happen on your PC.</p>
+          </div>
+          <div class="modes">
+            <span data-i18n="mo1">Countdown</span><span data-i18n="mo2">At a time</span><span data-i18n="mo3">Pomodoro</span><span data-i18n="mo4">Stopwatch &amp; laps</span>
+            <span data-i18n="mo5">When a program closes</span><span data-i18n="mo6">When a program starts</span><span data-i18n="mo7">When the PC is not used</span><span data-i18n="mo8">When downloads finish</span>
+          </div>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg></div>
+          <h3 data-i18n="f2">Commands at the end</h3>
+          <p data-i18n="f2p">Shut down, restart, sleep, lock, open a link, close a game, show a message or read text aloud. Chain them with <code>;;</code> or repeat with <code>LOOP</code>.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><rect x="13" y="11" width="7" height="5" rx="1.5" fill="currentColor"/></svg></div>
+          <h3 data-i18n="f3">Mini timer &amp; game mode</h3>
+          <p data-i18n="f3p">A small always-on-top timer. During full-screen games it never steals focus — it shows the mini timer instead of a pop-up.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+          <h3 data-i18n="f4">Statistics &amp; daily goal</h3>
+          <p data-i18n="f4p">Time per day, per profile, your streak and a goal for today. Export everything to Excel as CSV.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="15" r="4"/><path d="M11 11l3 2"/></svg></div>
+          <h3 data-i18n="f5">More timers at once</h3>
+          <p data-i18n="f5p">Run extra timers next to the main one — tea, laundry, a meeting. They even continue after Timer is restarted.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></div>
+          <h3 data-i18n="f6">Keeps the PC awake</h3>
+          <p data-i18n="f6p">The PC does not fall asleep while a timer runs, and it can wake up from sleep right when the time is up.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg></div>
+          <h3 data-i18n="f7">Safe automatic updates</h3>
+          <p data-i18n="f7p">New versions are checked with SHA-256 before they are used. If one does not start, Timer goes back by itself.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg></div>
+          <h3 data-i18n="f8">10 languages</h3>
+          <p data-i18n="f8p">English, Türkçe, Deutsch, Русский, 中文, Español, Français, Italiano, Português and 日本語.</p>
+        </div>
+        <div class="f reveal">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg></div>
+          <h3 data-i18n="f9">Profiles, hotkeys &amp; command line</h3>
+          <p data-i18n="f9p">Save a setup as a profile, control Timer with Ctrl+Alt+F9…F11, or start it from a shortcut like <code>Timer.exe /countdown 25m</code>.</p>
+        </div>
+      </div>
+      <div class="strip reveal" style="margin-top:18px">
+        <div><b id="sizeBig">0.4 MB</b><span data-i18n="s1">download size</span></div>
+        <div><b>&lt; 1 s</b><span data-i18n="s2">to open</span></div>
+        <div><b>8</b><span data-i18n="s3">timer modes</span></div>
+        <div><b id="dlCount">—</b><span data-i18n="s4">downloads on GitHub</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <div class="center reveal">
+        <div class="eyebrow" data-i18n="insEyebrow">Install</div>
+        <h2 data-i18n="insTitle">Ready in under a minute.</h2>
+      </div>
+      <div class="steps">
+        <div class="step reveal"><h3 data-i18n="st1">Download</h3><p data-i18n="st1p">Get TimerSetup.exe — it is about 0.4 MB.</p></div>
+        <div class="step reveal"><h3 data-i18n="st2">Run the setup</h3><p data-i18n="st2p">No admin rights needed. If Windows shows “Windows protected your PC”, click More info → Run anyway.</p></div>
+        <div class="step reveal"><h3 data-i18n="st3">Set your first timer</h3><p data-i18n="st3p">Timer is in the Start menu and on the desktop. It updates itself from now on.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap">
+      <div class="center reveal">
+        <div class="eyebrow">FAQ</div>
+        <h2 data-i18n="faqTitle">Questions</h2>
+      </div>
+      <div class="faq">
+        <details class="reveal"><summary data-i18n="q1">Is Timer really free?</summary><p data-i18n="a1">Yes. No ads, no account, no tracking. The source code is on GitHub.</p></details>
+        <details class="reveal"><summary data-i18n="q2">Why does Windows show a warning when I open it?</summary><p data-i18n="a2">Timer is not signed with a paid certificate, so SmartScreen does not know it yet. Click “More info” and then “Run anyway”. You can check the file against the SHA-256 shown on the GitHub release.</p></details>
+        <details class="reveal"><summary data-i18n="q3">What do I need?</summary><p data-i18n="a3">Windows 8, 10 or 11 work out of the box. Windows 7 SP1 needs .NET Framework 4.5 or newer.</p></details>
+        <details class="reveal"><summary data-i18n="q4">Can I use it without installing?</summary><p data-i18n="a4">Yes — download Timer.exe and put it in any folder. Settings, profiles and the log are kept next to it.</p></details>
+        <details class="reveal"><summary data-i18n="q5">How do I uninstall it?</summary><p data-i18n="a5">Windows Settings → Apps → Timer by CanOnder → Uninstall. Or use Settings → Delete Timer inside the app.</p></details>
+        <details class="reveal"><summary data-i18n="q6">Can I go back to an older version?</summary><p data-i18n="a6">Yes. Settings → “Install another version” lists every release, and “Go back to the previous version” undoes the last update.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:20px">
+    <div class="wrap">
+      <div class="final reveal">
+        <h2 data-i18n="finTitle">Let the time do the work.</h2>
+        <p class="sec-lead" data-i18n="finLead">Download Timer and set your first timer in seconds.</p>
+        <div class="cta">
+          <a class="btn primary dl" href="https://github.com/COnderTR/Timer/releases/latest/download/TimerSetup.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span data-i18n="ctaDownload">Download for Windows</span></a>
+          <a class="btn ghost" href="https://github.com/COnderTR/Timer/releases" target="_blank" rel="noopener" data-i18n="allReleases">All versions</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2021–2026 Can Önder</span>
+    <span data-i18n="credit">First written at 13, in 2021.</span>
+    <div class="spacer"></div>
+    <a href="https://github.com/COnderTR/Timer" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://github.com/COnderTR/Timer/releases" target="_blank" rel="noopener" data-i18n="releases">Releases</a>
+    <a href="https://github.com/COnderTR/Timer/issues" target="_blank" rel="noopener" data-i18n="issues">Report a problem</a>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var TR = {
+    navFeatures:"Özellikler", navScreens:"Ekran görüntüleri", navInstall:"Kurulum", navFaq:"SSS", navDownload:"İndir",
+    pillFree:"Windows için ücretsiz", h1a:"Süre bitince", h1b:"iş yapan", h1c:"zamanlayıcı.",
+    lead:"Bilgisayarı kapat, uyku moduna al, kilitle, bir link aç ya da mesaj göster — geri sayımla, belirli bir saatte ya da bir program kapanınca. Küçük, hızlı ve her gün kullanmak için yapıldı.",
+    ctaDownload:"Windows için indir", ctaGithub:"GitHub'da kaynak kodu", m1:"Windows 7 – 11", m3:"10 dil", m4:"Reklam yok, hesap yok",
+    portable:"Kurmadan mı kullanmak istiyorsun?", portableLink:"Taşınabilir Timer.exe'yi indir",
+    demoTitle:"Burada dene", demoSub:"canlı bir geri sayım", demoReady:"Süre seç ve Başlat'a bas", demoStart:"Başlat", demoReset:"Sıfırla", demoPause:"Duraklat",
+    demoRunning:"Geri sayım sürüyor…", demoDone:"Süre doldu!", demoToast:"Süre doldu — uygulamada bu, bilgisayarını kapatabilirdi.",
+    scrEyebrow:"Yakından bakış", scrTitle:"Sade, modern; açık ya da koyu.", scrLead:"Kartlar, yuvarlak düğmeler ve anahtarlar, sürenin altında dolan bir çubuk ve seçebileceğin renkler. Windows temasını kendiliğinden takip eder.",
+    t0:"Zamanlayıcı", t0s:"Sekiz mod ve bitişte bir komut", t1:"Ayarlar", t1s:"Tema, renkler, uyarılar, mini zamanlayıcı", t2:"İstatistikler", t2s:"Kutucuklar, seri ve günlerinin grafiği", dark:"Koyu", light:"Açık",
+    featEyebrow:"Özellikler", featTitle:"Küçük uygulama. İçinde çok şey.", featLead:"Bir zamanlayıcıdan beklediğin her şey; üstüne, olunca ne kadar lazım olduğunu anladığın şeyler.",
+    f1:"Sekiz zamanlayıcı modu", f1p:"Geri say, seçtiğin günlerde bir saate kadar çalıştır, Pomodoro ile odaklan ya da bilgisayarında bir şeyin olmasını bekle.",
+    mo1:"Geri sayım", mo2:"Belirli saatte", mo3:"Pomodoro", mo4:"Kronometre ve turlar", mo5:"Bir program kapanınca", mo6:"Bir program açılınca", mo7:"Bilgisayar kullanılmayınca", mo8:"İndirmeler bitince",
+    f2:"Bitişte komutlar", f2p:"Kapat, yeniden başlat, uyku, kilitle, link aç, oyunu kapat, mesaj göster ya da metni sesli oku. <code>;;</code> ile art arda bağla veya <code>LOOP</code> ile tekrarla.",
+    f3:"Mini zamanlayıcı ve oyun modu", f3p:"Her zaman üstte duran küçük bir zamanlayıcı. Tam ekran oyunlarda odağı çalmaz — açılır pencere yerine mini zamanlayıcıyı gösterir.",
+    f4:"İstatistikler ve günlük hedef", f4p:"Günlük ve profil başına süre, serin ve bugünkü hedefin. Hepsini CSV olarak Excel'e aktar.",
+    f5:"Aynı anda daha fazla zamanlayıcı", f5p:"Ana zamanlayıcının yanında ek zamanlayıcılar çalıştır — çay, çamaşır, toplantı. Timer yeniden açılsa bile devam ederler.",
+    f6:"Bilgisayarı uyanık tutar", f6p:"Zamanlayıcı çalışırken bilgisayar uykuya geçmez; süre dolduğu anda uykudan da uyanabilir.",
+    f7:"Güvenli otomatik güncelleme", f7p:"Yeni sürümler kullanılmadan önce SHA-256 ile kontrol edilir. Açılmazsa Timer kendiliğinden eski sürüme döner.",
+    f8:"10 dil", f8p:"English, Türkçe, Deutsch, Русский, 中文, Español, Français, Italiano, Português ve 日本語.",
+    f9:"Profiller, kısayollar ve komut satırı", f9p:"Bir ayarı profil olarak kaydet, Timer'ı Ctrl+Alt+F9…F11 ile yönet ya da <code>Timer.exe /countdown 25m</code> gibi bir kısayolla başlat.",
+    s1:"indirme boyutu", s2:"açılış süresi", s3:"zamanlayıcı modu", s4:"GitHub'da indirme",
+    insEyebrow:"Kurulum", insTitle:"Bir dakikadan kısa sürede hazır.",
+    st1:"İndir", st1p:"TimerSetup.exe'yi indir — yaklaşık 0,4 MB.", st2:"Kurulumu çalıştır", st2p:"Yönetici izni gerekmez. Windows “Windows bilgisayarınızı korudu” derse Ek bilgi → Yine de çalıştır'a tıkla.",
+    st3:"İlk zamanlayıcını kur", st3p:"Timer Başlat menüsünde ve masaüstünde. Bundan sonra kendini kendisi günceller.",
+    faqTitle:"Sorular", q1:"Timer gerçekten ücretsiz mi?", a1:"Evet. Reklam yok, hesap yok, takip yok. Kaynak kodu GitHub'da.",
+    q2:"Açarken Windows neden uyarı gösteriyor?", a2:"Timer ücretli bir sertifikayla imzalı değil, bu yüzden SmartScreen onu henüz tanımıyor. “Ek bilgi”ye, sonra “Yine de çalıştır”a tıkla. Dosyayı GitHub sürümündeki SHA-256 ile karşılaştırabilirsin.",
+    q3:"Ne gerekiyor?", a3:"Windows 8, 10 ve 11'de doğrudan çalışır. Windows 7 SP1 için .NET Framework 4.5 veya daha yenisi gerekir.",
+    q4:"Kurmadan kullanabilir miyim?", a4:"Evet — Timer.exe'yi indirip herhangi bir klasöre koy. Ayarlar, profiller ve log yanında tutulur.",
+    q5:"Nasıl kaldırırım?", a5:"Windows Ayarlar → Uygulamalar → Timer by CanOnder → Kaldır. Ya da uygulamada Ayarlar → Timer'ı sil.",
+    q6:"Eski bir sürüme dönebilir miyim?", a6:"Evet. Ayarlar → “Başka bir sürüm kur” tüm sürümleri listeler, “Önceki sürüme dön” de son güncellemeyi geri alır.",
+    finTitle:"Bırak işi zaman yapsın.", finLead:"Timer'ı indir, ilk zamanlayıcını saniyeler içinde kur.", allReleases:"Tüm sürümler",
+    credit:"İlk kez 13 yaşında, 2021'de yazıldı.", releases:"Sürümler", issues:"Sorun bildir"
+  };
+  var EN = {};
+  var nodes = document.querySelectorAll('[data-i18n]');
+  nodes.forEach(function(n){ EN[n.getAttribute('data-i18n')] = n.innerHTML; });
+  EN.demoRunning = "Counting down…"; EN.demoDone = "Time is out!"; EN.demoPause = "Pause";
+  var lang = 'en';
+  function t(k){ var d = lang === 'tr' ? TR : EN; return d[k] != null ? d[k] : (EN[k] || k); }
+  function setLang(l){
+    lang = l; document.documentElement.lang = l;
+    nodes.forEach(function(n){ var k = n.getAttribute('data-i18n'); var v = t(k); if (v != null) n.innerHTML = v; });
+    document.querySelectorAll('.lang button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-lang') === l); });
+    try { localStorage.setItem('timer-lang', l); } catch(e){}
+    refreshDemoText();
+  }
+  document.querySelectorAll('.lang button').forEach(function(b){ b.onclick = function(){ setLang(b.getAttribute('data-lang')); }; });
+
+  // ---- live demo ----
+  var C = 2 * Math.PI * 52, total = 10, left = 10, running = false, endAt = 0, timer = null, done = false;
+  var prog = document.getElementById('prog'), clock = document.getElementById('clock'), sub = document.getElementById('clockSub');
+  var startBtn = document.getElementById('startBtn'), toast = document.getElementById('toast');
+  prog.style.strokeDasharray = C;
+  function fmt(s){ s = Math.max(0, Math.ceil(s)); var m = Math.floor(s/60), r = s%60; return (m<10?'0':'')+m+':'+(r<10?'0':'')+r; }
+  function draw(){
+    clock.textContent = fmt(left);
+    prog.style.strokeDashoffset = C * (left / total);
+  }
+  function refreshDemoText(){
+    startBtn.textContent = running ? t('demoPause') : t('demoStart');
+    sub.textContent = done ? t('demoDone') : running ? t('demoRunning') : t('demoReady');
+  }
+  function tick(){
+    left = (endAt - Date.now()) / 1000;
+    if (left <= 0){
+      left = 0; running = false; done = true; clearInterval(timer);
+      toast.classList.add('show'); setTimeout(function(){ toast.classList.remove('show'); }, 3800);
+    }
+    draw(); refreshDemoText();
+  }
+  startBtn.onclick = function(){
+    if (running){ running = false; clearInterval(timer); refreshDemoText(); return; }
+    if (left <= 0){ left = total; }
+    done = false; running = true; endAt = Date.now() + left * 1000;
+    timer = setInterval(tick, 100); refreshDemoText();
+  };
+  document.getElementById('resetBtn').onclick = function(){ running = false; done = false; clearInterval(timer); left = total; draw(); refreshDemoText(); };
+  document.querySelectorAll('#chips .chip').forEach(function(c){
+    c.onclick = function(){
+      document.querySelectorAll('#chips .chip').forEach(function(x){ x.classList.remove('on'); });
+      c.classList.add('on'); total = left = +c.getAttribute('data-s'); running = false; done = false; clearInterval(timer); draw(); refreshDemoText();
+    };
+  });
+  prog.style.strokeDashoffset = 0; draw();
+
+  // ---- screenshots ----
+  var shot = document.getElementById('shot'), page = '0', theme = 'dark';
+  function showShot(){
+    shot.classList.add('fade');
+    var src = 'img/' + theme + '-' + page + '.png', im = new Image();
+    im.onload = function(){ shot.src = src; shot.classList.remove('fade'); };
+    im.src = src;
+  }
+  document.querySelectorAll('.tab').forEach(function(b){ b.onclick = function(){
+    document.querySelectorAll('.tab').forEach(function(x){ x.classList.remove('on'); }); b.classList.add('on'); page = b.getAttribute('data-shot'); showShot(); }; });
+  document.querySelectorAll('[data-theme]').forEach(function(b){ b.onclick = function(){
+    document.querySelectorAll('[data-theme]').forEach(function(x){ x.classList.remove('on'); }); b.classList.add('on'); theme = b.getAttribute('data-theme'); showShot(); }; });
+
+  // ---- live numbers from GitHub ----
+  fetch('https://api.github.com/repos/COnderTR/Timer/releases/latest').then(function(r){ return r.json(); }).then(function(rel){
+    if (!rel || !rel.tag_name) return;
+    document.getElementById('verPill').textContent = 'Timer ' + rel.tag_name.replace(/^v/i, '');
+    var setup = (rel.assets || []).filter(function(a){ return a.name === 'TimerSetup.exe'; })[0];
+    if (setup){ var mb = (setup.size / 1048576).toFixed(1) + ' MB'; document.getElementById('sizeMeta').textContent = mb; document.getElementById('sizeBig').textContent = mb; }
+  }).catch(function(){});
+  fetch('https://api.github.com/repos/COnderTR/Timer/releases?per_page=100').then(function(r){ return r.json(); }).then(function(list){
+    if (!Array.isArray(list)) return;
+    var n = 0; list.forEach(function(rel){ (rel.assets || []).forEach(function(a){ if (/\.exe$/i.test(a.name)) n += a.download_count || 0; }); });
+    if (n > 0) document.getElementById('dlCount').textContent = n.toLocaleString();
+  }).catch(function(){});
+
+  // ---- reveal on scroll ----
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } }); }, {threshold:.12}) : null;
+  document.querySelectorAll('.reveal').forEach(function(el){ if (io) io.observe(el); else el.classList.add('in'); });
+
+  var saved = null; try { saved = localStorage.getItem('timer-lang'); } catch(e){}
+  setLang(saved || ((navigator.language || '').toLowerCase().indexOf('tr') === 0 ? 'tr' : 'en'));
+})();
+</script>
+</body>
+</html>

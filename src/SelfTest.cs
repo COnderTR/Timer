@@ -219,7 +219,7 @@ namespace TimerApp
                         try { if (z != null) File.Delete(z); } catch { } } },
                 new Step { Name = "go back without an old version", Do = () => { f.UndoUpdate(); Assert(!f.Deleted, "no old version: Timer stays open"); } },
                 new Step { Name = "list of versions", Timeout = 25,
-                    Do = () => Fetch("https://api.github.com/repos/" + MainForm.Repo + "/releases?per_page=5"),
+                    Do = () => Fetch("https://api.github.com/repos/" + MainForm.Repo + "/releases?per_page=20"),
                     Until = () => web != null,
                     Check = () => {
                         int count = 0;
