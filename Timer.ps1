@@ -3108,6 +3108,44 @@ function Set-StartStyle {
     }
 }
 
+function Set-PagesBounds {
+    # Pages fill the panel; the tab control's own border and header strip are outside it
+    $dr = $tabs.DisplayRectangle
+    $tabs.SetBounds(-$dr.X, -$dr.Y, $pnlPages.ClientSize.Width + ($tabs.Width - $dr.Width), $pnlPages.ClientSize.Height + ($tabs.Height - $dr.Height))
+}
+
+# Group boxes: a thin rounded border in the theme color (the Windows one is white in the dark theme)
+$script:GroupFont = New-Object System.Drawing.Font('Segoe UI Semibold', 9)
+$script:GroupPaint = {
+    param($s, $e)
+    $p = $script:Pal
+    if (-not $p) { return }
+    $g = $e.Graphics
+    $g.Clear($s.BackColor)
+    $g.SmoothingMode = 'AntiAlias'
+    $h = [System.Windows.Forms.TextRenderer]::MeasureText('Ag', $script:GroupFont).Height
+    $top = [int]($h / 2)
+    $d = [int](S 12)
+    $w = $s.Width - 1
+    $bottom = $s.Height - 1
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $path.AddArc(0, $top, $d, $d, 180, 90)
+    $path.AddArc($w - $d, $top, $d, $d, 270, 90)
+    $path.AddArc($w - $d, $bottom - $d, $d, $d, 0, 90)
+    $path.AddArc(0, $bottom - $d, $d, $d, 90, 90)
+    $path.CloseFigure()
+    $pen = New-Object System.Drawing.Pen($p.Border)
+    $g.DrawPath($pen, $path)
+    if ($s.Text) {
+        $tw = [System.Windows.Forms.TextRenderer]::MeasureText($s.Text, $script:GroupFont).Width
+        $bg = New-Object System.Drawing.SolidBrush($s.BackColor)
+        $g.FillRectangle($bg, (S 8), 0, $tw, $h)
+        [System.Windows.Forms.TextRenderer]::DrawText($g, $s.Text, $script:GroupFont, (New-Object System.Drawing.Point((S 8), 0)), $s.ForeColor)
+        $bg.Dispose()
+    }
+    $pen.Dispose(); $path.Dispose()
+}
+
 function Update-Nav {
     # The bar of page buttons above the pages (8.1): texts, the open page in the accent color
     $p = $script:Pal
@@ -3131,6 +3169,17 @@ function Update-Nav {
 function Set-Theme {
     Set-Palette
     Set-ControlTheme $form
+    if (-not $script:GroupsPainted) {
+        $script:GroupsPainted = $true
+        $todo = New-Object System.Collections.Generic.Stack[object]
+        $todo.Push($form)
+        while ($todo.Count -gt 0) {
+            $x = $todo.Pop()
+            if ($x -is [System.Windows.Forms.GroupBox]) { $x.Add_Paint($script:GroupPaint) }
+            foreach ($c in $x.Controls) { $todo.Push($c) }
+        }
+        Set-PagesBounds
+    }
     # The title bar repaints when the window is redrawn
     if ($form.Visible) { $form.Width += 1; $form.Width -= 1 }
     # Controls with their own colors
@@ -5362,9 +5411,15 @@ for ($i = 0; $i -lt $tabs.TabPages.Count; $i++) {
     $script:NavButtons.Add($b)
 }
 $form.ClientSize = New-Object System.Drawing.Size((S 490), (S 654))
-$form.Controls.Add($tabs)
+# The tab control sits a little outside this panel, so its old borders are not seen
+$pnlPages = New-Object System.Windows.Forms.Panel
+$pnlPages.Dock = 'Fill'
+$tabs.Dock = 'None'
+$pnlPages.Controls.Add($tabs)
+$pnlPages.Add_Resize({ Set-PagesBounds })
+$form.Controls.Add($pnlPages)
 $form.Controls.Add($nav)
-$tabs.BringToFront()   # Fill is laid out after the bar at the top
+$pnlPages.BringToFront()   # Fill is laid out after the bar at the top
 
 # ---------- Timer tab ----------
 $lblTime = New-Control System.Windows.Forms.Label 10 4 455 66 '00:00'
