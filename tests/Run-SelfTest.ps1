@@ -29,6 +29,7 @@ foreach ($f in (Get-ChildItem -Path $dir -Filter 'timer.log*' | Sort-Object Name
     $lines += Get-Content -LiteralPath $f.FullName -Encoding UTF8
 }
 $lines | Set-Content -Path $copy -Encoding UTF8
+Get-ChildItem -Path $dir -Filter 'shot-*.png' | ForEach-Object { Copy-Item $_.FullName (Join-Path $repo ("$Mode-" + $_.Name)) }
 Write-Host "---- timer.log ($($lines.Count) lines, filler lines left out) ----"
 $lines | Where-Object { $_ -notmatch ' TEST     Filler line ' } | ForEach-Object { Write-Host $_ }
 Write-Host '----'

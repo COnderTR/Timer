@@ -224,6 +224,26 @@ function Start-SelfTest {
                   Assert-Test (-not $form.IsDisposed -and -not $form.Visible) 'close button keeps Timer in the tray' $null
                   Show-MainWindow; $chkCloseTray.Checked = $false
                   Assert-Test $form.Visible 'window back from the tray' $null } },
+        @{ Name = 'page bar, Start button and screenshots'
+           Do = { Assert-Test ($script:NavButtons.Count -eq $tabs.TabPages.Count) 'one page button for each page' ([ordered]@{ buttons = $script:NavButtons.Count })
+                  $script:NavButtons[2].PerformClick()
+                  Assert-Test ($tabs.SelectedIndex -eq 2 -and $script:NavButtons[2].Checked -and -not $script:NavButtons[0].Checked) 'page button opens its page' ([ordered]@{ tab = $tabs.SelectedIndex })
+                  $tabs.SelectedIndex = 0
+                  Assert-Test ($script:NavButtons[0].Checked) 'page bar follows the open page' $null
+                  Assert-Test ($btnStart.BackColor.ToArgb() -eq $script:Pal.Accent.ToArgb()) 'Start button filled with the accent' $null
+                  # Pictures of the window for the CI artifact (to look at the design)
+                  $wasDark = $chkDark.Checked
+                  foreach ($dark in @($true, $false)) {
+                      $chkDark.Checked = $dark
+                      foreach ($i in 0, 4, 2) {
+                          $tabs.SelectedIndex = $i; $form.Refresh()
+                          $bmp = New-Object System.Drawing.Bitmap($form.Width, $form.Height)
+                          $form.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+                          $bmp.Save((Join-Path $script:Root ('shot-{0}-{1}.png' -f $(if ($dark) { 'dark' } else { 'light' }), $i)), [System.Drawing.Imaging.ImageFormat]::Png)
+                          $bmp.Dispose()
+                      }
+                  }
+                  $chkDark.Checked = $wasDark; $tabs.SelectedIndex = 0 } },
         @{ Name = 'clean-up after closing'
            Do = { $d = Join-Path $script:Root 'cleanup-test'
                   [void](New-Item -ItemType Directory -Path $d -Force)

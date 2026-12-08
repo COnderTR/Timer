@@ -1,5 +1,5 @@
 ﻿# ============================================================
-#  Timer 8.0 by CanOnder - PowerShell version
+#  Timer 8.1 by CanOnder - PowerShell version
 #  Start it with Timer.bat, or use Timer.exe (EXE VERSION).
 #  The whole program is in this one file.
 #  Data files next to the program:
@@ -345,7 +345,7 @@ if ($script:HasNative -and -not $env:TIMER_EXE) {
     try { [void][TimerApp.Native]::SetCurrentProcessExplicitAppUserModelID('CanOnder.Timer') } catch { }
 }
 
-$script:Version     = '8.0'
+$script:Version     = '8.1'
 $script:VersionDate = '08/12/2026'
 # Timer.exe runs this script and passes its own folder in TIMER_ROOT
 $script:Root        = $(if ($env:TIMER_ROOT) { $env:TIMER_ROOT } else { $PSScriptRoot })
@@ -3014,34 +3014,45 @@ $script:Accents = @(
 $script:AccentIndex = 0
 
 function Set-Palette {
+    # Flat colors in the style of Windows 11 (8.1). Border, Hover and Press are for the flat buttons.
     if ($script:Dark) {
         $script:Pal = @{
-            Back   = [System.Drawing.Color]::FromArgb(32, 33, 36)
-            Fore   = [System.Drawing.Color]::FromArgb(232, 234, 237)
-            Field  = [System.Drawing.Color]::FromArgb(48, 49, 52)
-            Button = [System.Drawing.Color]::FromArgb(60, 64, 67)
+            Back   = [System.Drawing.Color]::FromArgb(32, 32, 32)
+            Fore   = [System.Drawing.Color]::FromArgb(240, 240, 240)
+            Field  = [System.Drawing.Color]::FromArgb(45, 45, 45)
+            Button = [System.Drawing.Color]::FromArgb(45, 45, 45)
+            Border = [System.Drawing.Color]::FromArgb(68, 68, 68)
+            Hover  = [System.Drawing.Color]::FromArgb(58, 58, 58)
+            Press  = [System.Drawing.Color]::FromArgb(72, 72, 72)
+            Nav    = [System.Drawing.Color]::FromArgb(25, 25, 25)
             Accent = [System.Drawing.Color]::FromArgb(79, 195, 247)
-            Muted  = [System.Drawing.Color]::FromArgb(154, 160, 166)
-            Danger = [System.Drawing.Color]::FromArgb(242, 139, 130)
+            Muted  = [System.Drawing.Color]::FromArgb(160, 160, 160)
+            Danger = [System.Drawing.Color]::FromArgb(255, 153, 164)
             Pause  = [System.Drawing.Color]::FromArgb(253, 214, 99)
             Warn   = [System.Drawing.Color]::FromArgb(255, 99, 99)
         }
     } else {
         $script:Pal = @{
-            Back   = [System.Drawing.SystemColors]::Control
-            Fore   = [System.Drawing.SystemColors]::ControlText
-            Field  = [System.Drawing.SystemColors]::Window
-            Button = [System.Drawing.SystemColors]::Control
+            Back   = [System.Drawing.Color]::FromArgb(243, 243, 243)
+            Fore   = [System.Drawing.Color]::FromArgb(27, 27, 27)
+            Field  = [System.Drawing.Color]::FromArgb(255, 255, 255)
+            Button = [System.Drawing.Color]::FromArgb(251, 251, 251)
+            Border = [System.Drawing.Color]::FromArgb(206, 206, 206)
+            Hover  = [System.Drawing.Color]::FromArgb(236, 236, 236)
+            Press  = [System.Drawing.Color]::FromArgb(222, 222, 222)
+            Nav    = [System.Drawing.Color]::FromArgb(232, 232, 232)
             Accent = [System.Drawing.Color]::DarkCyan
-            Muted  = [System.Drawing.Color]::Gray
-            Danger = [System.Drawing.Color]::DarkRed
-            Pause  = [System.Drawing.Color]::DarkGoldenrod
-            Warn   = [System.Drawing.Color]::Red
+            Muted  = [System.Drawing.Color]::FromArgb(105, 105, 105)
+            Danger = [System.Drawing.Color]::FromArgb(196, 43, 28)
+            Pause  = [System.Drawing.Color]::FromArgb(157, 93, 0)
+            Warn   = [System.Drawing.Color]::FromArgb(196, 43, 28)
         }
     }
     $ac = $script:Accents[[Math]::Max(0, [Math]::Min($script:AccentIndex, $script:Accents.Count - 1))]
     $c = $(if ($script:Dark) { $ac.D } else { $ac.L })
     $script:Pal.Accent = [System.Drawing.Color]::FromArgb($c[0], $c[1], $c[2])
+    # Text on an accent-colored button: dark on the bright (dark theme) accents, white on the deep ones
+    $script:Pal.OnAccent = $(if ($script:Dark) { [System.Drawing.Color]::FromArgb(20, 20, 20) } else { [System.Drawing.Color]::White })
     # The mini window is always dark, so it uses the bright version
     $script:AccentMini = [System.Drawing.Color]::FromArgb($ac.D[0], $ac.D[1], $ac.D[2])
 }
@@ -3065,20 +3076,55 @@ function Set-ControlTheme($c) {
         if ($script:FieldTypes.ContainsKey($type)) {
             $x.BackColor = $p.Field
         } elseif ($type -eq 'Button') {
-            if ($script:Dark) {
-                $x.FlatStyle = 'Flat'
-                $x.FlatAppearance.BorderColor = $p.Muted
-                $x.BackColor = $p.Button
-            } else {
-                $x.FlatStyle = 'Standard'
-                $x.BackColor = [System.Drawing.SystemColors]::Control
-                $x.UseVisualStyleBackColor = $true
-            }
+            $x.FlatStyle = 'Flat'
+            $x.UseVisualStyleBackColor = $false
+            $x.FlatAppearance.BorderSize = 1
+            $x.FlatAppearance.BorderColor = $p.Border
+            $x.FlatAppearance.MouseOverBackColor = $p.Hover
+            $x.FlatAppearance.MouseDownBackColor = $p.Press
+            $x.BackColor = $p.Button
         } else {
             $x.BackColor = $p.Back
         }
         $x.ForeColor = $p.Fore
         foreach ($child in $x.Controls) { $todo.Push($child) }
+    }
+}
+
+function Set-StartStyle {
+    # Start: a filled accent button while it can be pressed
+    $p = $script:Pal
+    if (-not $p) { return }
+    if ($btnStart.Enabled) {
+        $btnStart.BackColor = $p.Accent
+        $btnStart.ForeColor = $p.OnAccent
+        $btnStart.FlatAppearance.BorderColor = $p.Accent
+        $btnStart.FlatAppearance.MouseOverBackColor = $(if ($script:Dark) { [System.Windows.Forms.ControlPaint]::Light($p.Accent, 0.3) } else { [System.Windows.Forms.ControlPaint]::Dark($p.Accent, 0.1) })
+        $btnStart.FlatAppearance.MouseDownBackColor = $(if ($script:Dark) { [System.Windows.Forms.ControlPaint]::Light($p.Accent, 0.6) } else { [System.Windows.Forms.ControlPaint]::Dark($p.Accent, 0.2) })
+    } else {
+        $btnStart.BackColor = $p.Button
+        $btnStart.ForeColor = $p.Muted
+        $btnStart.FlatAppearance.BorderColor = $p.Border
+    }
+}
+
+function Update-Nav {
+    # The bar of page buttons above the pages (8.1): texts, the open page in the accent color
+    $p = $script:Pal
+    if (-not $p) { return }
+    $nav.BackColor = $p.Nav
+    for ($i = 0; $i -lt $script:NavButtons.Count; $i++) {
+        $b = $script:NavButtons[$i]
+        $b.Text = $tabs.TabPages[$i].Text
+        $tips.SetToolTip($b, $b.Text)
+        $on = ($tabs.SelectedIndex -eq $i)
+        if ($b.Checked -ne $on) { $b.Checked = $on }
+        $b.BackColor = $p.Nav
+        $b.FlatAppearance.CheckedBackColor = $p.Back
+        $b.FlatAppearance.MouseOverBackColor = $p.Hover
+        $b.FlatAppearance.MouseDownBackColor = $p.Press
+        $b.ForeColor = $(if ($on) { $p.Accent } else { $p.Fore })
+        $b.Font = $(if ($on) { $script:NavFontOn } else { $script:NavFont })
     }
 }
 
@@ -3091,7 +3137,8 @@ function Set-Theme {
     foreach ($l in @($lblKeys, $lblStatsNote, $lblLapHint) + $script:ToolHelp) { $l.ForeColor = $script:Pal.Muted }
     $btnDelete.ForeColor = $script:Pal.Danger
     if ($script:State -eq 'idle') { $lblTime.ForeColor = $script:Pal.Accent }
-    $btnStart.ForeColor = $script:Pal.Accent
+    Set-StartStyle
+    Update-Nav
     $pnlChart.Invalidate()
     if ($mini.Visible) { Set-MiniStyle }
 }
@@ -3143,6 +3190,7 @@ function Set-Language([string]$Code) {
     foreach ($db in $script:DayBoxes) { $db.Text = $dayNames[[int]$db.Tag]; $tips.SetToolTip($db, (T 'daysTip')) }
     $lblIdleMin.Text = T 'idleMin'; $lblNetKb.Text = T 'netKb'
     $tabExtra.Text = T 'tabExtra'; $lblExName.Text = T 'exName'; $lblExTime.Text = T 'exTime'; $lblExCmd.Text = T 'exCmd'
+    if ($script:Pal) { Update-Nav }
     $btnExAdd.Text = T 'exAdd'; $btnExRemove.Text = T 'exRemove'; $lblExHint.Text = T 'exHint'
     $lvExtra.Columns[0].Text = T 'colName'; $lvExtra.Columns[1].Text = T 'colLeft'; $lvExtra.Columns[2].Text = T 'colEnds'; $lvExtra.Columns[3].Text = T 'colCmd'
     $btnReport.Text = T 'report'
@@ -3668,6 +3716,7 @@ function Update-Buttons {
     $btnCancel.Text = $(if ($mode -eq 'STOPWATCH') { T 'stop' } else { T 'cancel' })
     $menuCancel.Enabled = $running
     $miniCancel.Enabled = $running
+    Set-StartStyle
 }
 
 function Set-KeepAwake([bool]$On) {
@@ -5282,11 +5331,44 @@ $tabAbout = New-Object System.Windows.Forms.TabPage
 $tabExtra = New-Object System.Windows.Forms.TabPage
 $tabs.TabPages.AddRange(@($tabTimer, $tabExtra, $tabStats, $tabLog, $tabTools, $tabAbout))
 foreach ($tp in $tabs.TabPages) { $tp.AutoScroll = $true }
+# 8.1: the old tab headers are hidden; a flat bar of page buttons is above the pages instead
+$tabs.Appearance = 'FlatButtons'
+$tabs.ItemSize = New-Object System.Drawing.Size(0, 1)
+$tabs.SizeMode = 'Fixed'
+$nav = New-Object System.Windows.Forms.TableLayoutPanel
+$nav.Dock = 'Top'
+$nav.Height = S 38
+$nav.Padding = New-Object System.Windows.Forms.Padding((S 4), (S 4), (S 4), (S 2))
+$nav.RowCount = 1
+$nav.ColumnCount = $tabs.TabPages.Count
+$script:NavFont = New-Object System.Drawing.Font('Segoe UI', 8.75)
+$script:NavFontOn = New-Object System.Drawing.Font('Segoe UI Semibold', 8.75)
+$script:NavButtons = New-Object System.Collections.Generic.List[object]
+for ($i = 0; $i -lt $tabs.TabPages.Count; $i++) {
+    [void]$nav.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, (100 / $tabs.TabPages.Count))))
+    $b = New-Object System.Windows.Forms.RadioButton
+    $b.Appearance = 'Button'
+    $b.FlatStyle = 'Flat'
+    $b.FlatAppearance.BorderSize = 0
+    $b.TextAlign = 'MiddleCenter'
+    $b.AutoEllipsis = $true
+    $b.Dock = 'Fill'
+    $b.Margin = New-Object System.Windows.Forms.Padding((S 1), 0, (S 1), 0)
+    $b.TabStop = $false
+    $b.Tag = $i
+    $b.Font = $script:NavFont
+    $b.Add_Click({ $tabs.SelectedIndex = [int]$this.Tag })
+    $nav.Controls.Add($b, $i, 0)
+    $script:NavButtons.Add($b)
+}
+$form.ClientSize = New-Object System.Drawing.Size((S 490), (S 654))
 $form.Controls.Add($tabs)
+$form.Controls.Add($nav)
+$tabs.BringToFront()   # Fill is laid out after the bar at the top
 
 # ---------- Timer tab ----------
 $lblTime = New-Control System.Windows.Forms.Label 10 4 455 66 '00:00'
-$lblTime.Font = New-Object System.Drawing.Font('Consolas', 40, [System.Drawing.FontStyle]::Bold)
+$lblTime.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 36)
 $lblTime.TextAlign = 'MiddleCenter'
 $btnMini = New-Control System.Windows.Forms.Button 405 6 60 24 'Mini'
 $btnAddMin = New-Control System.Windows.Forms.Button 10 6 60 24 '+1'
@@ -5597,6 +5679,10 @@ $tabAbout.Controls.Add($txtAbout)
 
 # What's new in each version (shown in About and after an update) and the credits
 $script:WhatsNew = @"
+WHAT'S NEW IN 8.1
+- Added a new look: flat buttons, a page bar at the top and a filled Start button
+- Added clearer numbers for the time
+
 WHAT'S NEW IN 8.0
 - Added a Snooze button to the message box
 - Added +1 / -1 minute while a Countdown or Pomodoro runs (keys + and -, tray and mini menus)
@@ -6085,8 +6171,10 @@ $chkDark.Add_CheckedChanged({
     Save-Settings
 })
 
+$btnStart.Add_EnabledChanged({ Set-StartStyle })
 $tabs.Add_SelectedIndexChanged({
     Write-Log 'DEBUG' 'UI' 'Tab opened' ([ordered]@{ tab = $tabs.SelectedIndex })
+    Update-Nav
     if ($tabs.SelectedTab -eq $tabLog) { Update-LogView }
     if ($tabs.SelectedTab -eq $tabStats) { Update-Stats }
     if ($tabs.SelectedTab -eq $tabAbout) { Update-About }
