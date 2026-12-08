@@ -16,7 +16,7 @@ namespace TimerApp
 {
     class Palette
     {
-        public Color Back, Fore, Field, Button, Border, Hover, Press, Nav, Accent, Muted, Danger, Pause, Warn, OnAccent;
+        public Color Back, Fore, Field, Button, Border, Hover, Press, Nav, Accent, Muted, Danger, Pause, Warn, OnAccent, Card;
     }
 
     class Extra
@@ -38,10 +38,11 @@ namespace TimerApp
         // ---------- paths ----------
         public static string Root, ExePath, SettingsFile, SettingsBak, ProfileFile;
         public const string Repo = "COnderTR/Timer";
+        public const string Website = "https://condertr.github.io/Timer/";
         public static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Timer");
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CanOnderTimer";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public static string Version = "9.0";
+        public static string Version = "9.1";
         public static string VersionDate = "09/12/2026";
         public static readonly string[] ModeKeys = { "COUNTDOWN", "CLOCK", "POMODORO", "STOPWATCH", "PROCESS", "PSTART", "IDLE", "NETIDLE" };
         static readonly int[][] Accents = {
@@ -72,6 +73,12 @@ namespace TimerApp
         Font NavFont, NavFontOn, GroupFont;
         public ToolTip tips;
 
+        public ProgressPill heroBar;
+        public List<Tile> StatTiles = new List<Tile>();
+        public Tile aboutCard;
+        public Label lblAboutName, lblAboutVer;
+        public LinkLabel lnkSite;
+        public PictureBox picAbout;
         public Label lblTime, lblStatus, lblMode, lblH, lblM, lblS, lblClockHint, lblWork, lblBreak, lblLong, lblRounds, lblLapHint,
             lblProc, lblProcHint, lblIdleMin, lblNetKb, lblIdleHint, lblCommand, lblKeys;
         public Button btnMini, btnAddMin, btnHelper, btnSaveProfile, btnDelProfile, btnStart, btnPause, btnLap, btnCancel, btnProcRefresh;
@@ -201,7 +208,7 @@ namespace TimerApp
             Font = new Font("Segoe UI", 9);
             KeyPreview = true;
             tips = new ToolTip { AutoPopDelay = 15000 };
-            GroupFont = new Font("Segoe UI Semibold", 9);
+            GroupFont = new Font("Segoe UI Semibold", 7.5f);
 
             BuildPages();
             BuildTimerTab();
@@ -209,9 +216,23 @@ namespace TimerApp
             BuildStatsTab();
             BuildLogTab();
             BuildToolsTab();
-            txtAbout = C<TextBox>(10, 10, 455, 540, "");
+            // About: the app icon, name and version on top, the text in a card under it
+            picAbout = C<PictureBox>(14, 10, 48, 48);
+            picAbout.SizeMode = PictureBoxSizeMode.Zoom;
+            try { picAbout.Image = new Icon(AppIcon, S(48), S(48)).ToBitmap(); } catch { }
+            lblAboutName = C<Label>(72, 6, 250, 34, "Timer");
+            lblAboutName.Font = new Font("Segoe UI Semibold", 18);
+            lblAboutVer = C<Label>(74, 40, 250, 20, Version + "  by CanOnder");
+            lnkSite = C<LinkLabel>(280, 40, 185, 20, "condertr.github.io/Timer");
+            lnkSite.TextAlign = ContentAlignment.MiddleRight;
+            lnkSite.LinkBehavior = LinkBehavior.HoverUnderline;
+            lnkSite.LinkClicked += (s, e) => { try { Process.Start(Website); } catch { } };
+            aboutCard = C<Tile>(10, 70, 455, 480);
+            txtAbout = C<TextBox>(12, 10, 431, 460, "");
             txtAbout.Multiline = true; txtAbout.ReadOnly = true; txtAbout.ScrollBars = ScrollBars.Vertical;
-            tabAbout.Controls.Add(txtAbout);
+            txtAbout.BorderStyle = BorderStyle.None;
+            aboutCard.Controls.Add(txtAbout);
+            tabAbout.Controls.AddRange(new Control[] { picAbout, lblAboutName, lblAboutVer, lnkSite, aboutCard });
             BuildMini();
             BuildTray();
             BuildTimers();
@@ -230,19 +251,18 @@ namespace TimerApp
             tabs.Appearance = TabAppearance.FlatButtons;
             tabs.ItemSize = new Size(0, 1);
             tabs.SizeMode = TabSizeMode.Fixed;
-            nav = new TableLayoutPanel { Dock = DockStyle.Top, Height = S(38), RowCount = 1, ColumnCount = tabs.TabPages.Count };
-            nav.Padding = new Padding(S(4), S(4), S(4), S(2));
+            nav = new TableLayoutPanel { Dock = DockStyle.Top, Height = S(42), RowCount = 1, ColumnCount = tabs.TabPages.Count };
+            nav.Padding = new Padding(S(6), S(5), S(6), S(3));
             NavFont = new Font("Segoe UI", 8.75f);
             NavFontOn = new Font("Segoe UI Semibold", 8.75f);
             for (int i = 0; i < tabs.TabPages.Count; i++)
             {
                 nav.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / tabs.TabPages.Count));
-                var b = new RadioButton
+                var b = new NavButton
                 {
-                    Appearance = Appearance.Button, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleCenter,
+                    Appearance = Appearance.Button, TextAlign = ContentAlignment.MiddleCenter,
                     AutoEllipsis = true, Dock = DockStyle.Fill, Margin = new Padding(S(1), 0, S(1), 0), TabStop = false, Tag = i, Font = NavFont
                 };
-                b.FlatAppearance.BorderSize = 0;
                 b.Click += (s, e) => tabs.SelectedIndex = (int)((Control)s).Tag;
                 nav.Controls.Add(b, i, 0);
                 NavButtons.Add(b);
@@ -258,12 +278,14 @@ namespace TimerApp
 
         void BuildTimerTab()
         {
-            lblTime = C<Label>(10, 4, 455, 66, "00:00");
+            lblTime = C<Label>(10, 0, 455, 64, "00:00");
             lblTime.Font = new Font("Segoe UI Semibold", 36);
             lblTime.TextAlign = ContentAlignment.MiddleCenter;
-            btnMini = C<Button>(405, 6, 60, 24, "Mini");
-            btnAddMin = C<Button>(10, 6, 60, 24, "+1");
+            btnMini = C<RoundButton>(405, 6, 60, 24, "Mini");
+            btnAddMin = C<RoundButton>(10, 6, 60, 24, "+1");
             btnAddMin.Visible = false;
+            // A thin bar under the time fills up while a timer runs
+            heroBar = C<ProgressPill>(118, 64, 240, 6);
             lblStatus = C<Label>(10, 72, 455, 20, "");
             lblStatus.TextAlign = ContentAlignment.MiddleCenter;
             lblStatus.AutoEllipsis = true;
@@ -282,7 +304,7 @@ namespace TimerApp
             int qx = 5;
             foreach (int qm in new[] { 5, 10, 25, 60 })
             {
-                var qb = C<Button>(qx, 44, 70, 26, "");
+                var qb = C<RoundButton>(qx, 44, 70, 26, "");
                 qb.Tag = qm;
                 qb.Click += (s, e) => { int m = (int)((Control)s).Tag; SetCountdownValue(m * 60); Log.Write("DEBUG", "UI", "Quick time", new LD { { "minutes", m } }); };
                 pnlCountdown.Controls.Add(qb);
@@ -300,7 +322,7 @@ namespace TimerApp
             int dx = 5;
             foreach (int dw in new[] { 1, 2, 3, 4, 5, 6, 0 })
             {
-                var db = C<CheckBox>(dx, 58, 60, 22, "");
+                var db = C<Chip>(dx, 56, 56, 26, "");
                 db.Tag = dw;
                 db.CheckedChanged += (s, e) => RequestSave();
                 pnlClock.Controls.Add(db);
@@ -325,7 +347,7 @@ namespace TimerApp
             pnlProcess = C<Panel>(8, 52, 440, 96);
             lblProc = C<Label>(5, 11, 80, 20, "");
             cmbProc = C<ComboBox>(88, 8, 240, 24);
-            btnProcRefresh = C<Button>(335, 7, 100, 26, "");
+            btnProcRefresh = C<RoundButton>(335, 7, 100, 26, "");
             lblProcHint = C<Label>(5, 42, 430, 40, "");
             pnlProcess.Controls.AddRange(new Control[] { lblProc, cmbProc, btnProcRefresh, lblProcHint });
 
@@ -345,29 +367,29 @@ namespace TimerApp
             cmbCommand = C<ComboBox>(10, 276, 335, 24);
             cmbCommand.Items.AddRange(new object[] { "LOOP", "MSG: Time is out.", "shutdown /s /t 60", "shutdown /r /t 60",
                 "rundll32.exe powrprof.dll,SetSuspendState 0,1,0", "rundll32.exe user32.dll,LockWorkStation", "start \"\" \"https://www.youtube.com\"" });
-            btnHelper = C<Button>(350, 275, 115, 26, "");
+            btnHelper = C<RoundButton>(350, 275, 115, 26, "");
 
-            chkSound = C<CheckBox>(10, 310, 228, 22, ""); chkBeep = C<CheckBox>(240, 310, 228, 22, "");
-            chkTray = C<CheckBox>(10, 334, 228, 22, ""); chkPopup = C<CheckBox>(240, 334, 228, 22, "");
+            chkSound = C<Toggle>(10, 310, 228, 22, ""); chkBeep = C<Toggle>(240, 310, 228, 22, "");
+            chkTray = C<Toggle>(10, 334, 228, 22, ""); chkPopup = C<Toggle>(240, 334, 228, 22, "");
             foreach (var c in new[] { chkSound, chkBeep, chkTray, chkPopup }) c.AutoEllipsis = true;
             chkSound.Checked = true; chkBeep.Checked = true; chkPopup.Checked = true;
 
             grpProfile = C<GroupBox>(10, 362, 455, 58, "");
             cmbProfile = C<ComboBox>(10, 22, 235, 24);
             cmbProfile.DropDownStyle = ComboBoxStyle.DropDownList;
-            btnSaveProfile = C<Button>(252, 21, 100, 26, "");
-            btnDelProfile = C<Button>(357, 21, 88, 26, "");
+            btnSaveProfile = C<RoundButton>(252, 21, 100, 26, "");
+            btnDelProfile = C<RoundButton>(357, 21, 88, 26, "");
             grpProfile.Controls.AddRange(new Control[] { cmbProfile, btnSaveProfile, btnDelProfile });
 
-            btnStart = C<Button>(10, 432, 110, 44, "");
-            btnPause = C<Button>(125, 432, 110, 44, "");
-            btnLap = C<Button>(240, 432, 110, 44, "");
-            btnCancel = C<Button>(355, 432, 110, 44, "");
+            btnStart = C<RoundButton>(10, 432, 110, 44, "");
+            btnPause = C<RoundButton>(125, 432, 110, 44, "");
+            btnLap = C<RoundButton>(240, 432, 110, 44, "");
+            btnCancel = C<RoundButton>(355, 432, 110, 44, "");
             btnStart.Font = new Font("Segoe UI", 10, FontStyle.Bold);
             foreach (var b in new[] { btnStart, btnPause, btnLap, btnCancel, btnHelper, btnSaveProfile, btnDelProfile, btnProcRefresh }) b.AutoEllipsis = true;
             lblKeys = C<Label>(10, 486, 455, 60, "");
 
-            tabTimer.Controls.AddRange(new Control[] { btnMini, btnAddMin, lblTime, lblStatus, grpMode, lblCommand, cmbCommand, btnHelper,
+            tabTimer.Controls.AddRange(new Control[] { btnMini, btnAddMin, heroBar, lblTime, lblStatus, grpMode, lblCommand, cmbCommand, btnHelper,
                 chkSound, chkBeep, chkTray, chkPopup, grpProfile, btnStart, btnPause, btnLap, btnCancel, lblKeys });
         }
 
@@ -381,8 +403,8 @@ namespace TimerApp
             lblExCmd = C<Label>(10, 78, 90, 20, "");
             cmbExCmd = C<ComboBox>(100, 75, 365, 24);
             cmbExCmd.Items.AddRange(new object[] { "MSG: Time is out.", "shutdown /s /t 60", "rundll32.exe user32.dll,LockWorkStation", "start \"\" \"https://www.youtube.com\"" });
-            btnExAdd = C<Button>(100, 108, 170, 30, "");
-            btnExRemove = C<Button>(280, 108, 120, 30, "");
+            btnExAdd = C<RoundButton>(100, 108, 170, 30, "");
+            btnExRemove = C<RoundButton>(280, 108, 120, 30, "");
             lvExtra = C<ListView>(10, 148, 455, 300);
             lvExtra.View = View.Details; lvExtra.FullRowSelect = true; lvExtra.HideSelection = false; lvExtra.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             lvExtra.Columns.Add("", S(150)); lvExtra.Columns.Add("", S(80)); lvExtra.Columns.Add("", S(60)); lvExtra.Columns.Add("", S(140));
@@ -400,15 +422,18 @@ namespace TimerApp
             lblStreak.TextAlign = ContentAlignment.MiddleRight;
             lblStreak.AutoEllipsis = true;
             tabStats.Controls.AddRange(new Control[] { lblPeriod, cmbPeriod, lblStreak });
+            // Six tiles: a big number and what it is
             for (int i = 0; i < 6; i++)
             {
-                int y = 50 + i * 26;
-                var l = C<Label>(20, y, 260, 22, "");
-                var v = C<Label>(290, y, 160, 22, "0");
-                v.Font = new Font("Segoe UI", 10, FontStyle.Bold);
-                v.TextAlign = ContentAlignment.MiddleRight;
-                l.TextAlign = ContentAlignment.MiddleLeft;
-                tabStats.Controls.AddRange(new Control[] { l, v });
+                var t = C<Tile>(10 + (i % 3) * 153, 44 + (i / 3) * 84, 149, 78);
+                var v = C<Label>(10, 8, 129, 32, "0");
+                v.Font = new Font("Segoe UI Semibold", 16);
+                v.AutoEllipsis = true;
+                var l = C<Label>(10, 40, 131, 34, "");
+                l.Font = new Font("Segoe UI", 8.25f);
+                t.Controls.AddRange(new Control[] { v, l });
+                tabStats.Controls.Add(t);
+                StatTiles.Add(t);
                 StatLabels[i] = l; StatValues[i] = v;
             }
             pnlChart = C<BufferedPanel>(10, 244, 455, 230);
@@ -420,7 +445,7 @@ namespace TimerApp
             lvProfiles = C<ListView>(10, 504, 455, 120);
             lvProfiles.View = View.Details; lvProfiles.FullRowSelect = true; lvProfiles.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             lvProfiles.Columns.Add("", S(255)); lvProfiles.Columns.Add("", S(80)); lvProfiles.Columns.Add("", S(95));
-            btnCsv = C<Button>(10, 632, 180, 30, "");
+            btnCsv = C<RoundButton>(10, 632, 180, 30, "");
             tabStats.Controls.AddRange(new Control[] { cmbChart, pnlChart, lblSProfiles, lvProfiles, btnCsv, lblStatsNote });
         }
 
@@ -433,16 +458,16 @@ namespace TimerApp
             txtLog = C<TextBox>(10, 34, 455, 470, "");
             txtLog.Multiline = true; txtLog.ReadOnly = true; txtLog.ScrollBars = ScrollBars.Both; txtLog.WordWrap = false;
             txtLog.Font = new Font("Consolas", 9);
-            btnLogRefresh = C<Button>(10, 514, 110, 30, "");
-            btnLogClear = C<Button>(130, 514, 120, 30, "");
-            btnLogOpen = C<Button>(260, 514, 160, 30, "");
-            btnReport = C<Button>(10, 550, 200, 30, "");
+            btnLogRefresh = C<RoundButton>(10, 514, 110, 30, "");
+            btnLogClear = C<RoundButton>(130, 514, 120, 30, "");
+            btnLogOpen = C<RoundButton>(260, 514, 160, 30, "");
+            btnReport = C<RoundButton>(10, 550, 200, 30, "");
             tabLog.Controls.AddRange(new Control[] { lblLogInfo, cmbLogFilter, txtLog, btnLogRefresh, btnLogClear, btnLogOpen, btnReport });
         }
 
         Button ToolRow(int y)
         {
-            var b = C<Button>(10, y, 175, 34, "");
+            var b = C<RoundButton>(10, y, 175, 34, "");
             b.AutoEllipsis = true;
             var l = C<Label>(195, y + 1, 270, 36, "");
             tabTools.Controls.AddRange(new Control[] { b, l });
@@ -462,10 +487,10 @@ namespace TimerApp
             lblAccent = C<Label>(12, 56, 110, 20, "");
             cmbAccent = C<ComboBox>(125, 53, 180, 24);
             cmbAccent.DropDownStyle = ComboBoxStyle.DropDownList;
-            chkDark = C<CheckBox>(12, 84, 430, 22, "");
-            chkGame = C<CheckBox>(12, 108, 430, 22, ""); chkGame.Checked = true;
-            chkAwake = C<CheckBox>(12, 132, 430, 22, ""); chkAwake.Checked = true;
-            chkWake = C<CheckBox>(12, 156, 430, 22, ""); chkWake.Checked = true;
+            chkDark = C<Toggle>(12, 84, 430, 22, "");
+            chkGame = C<Toggle>(12, 108, 430, 22, ""); chkGame.Checked = true;
+            chkAwake = C<Toggle>(12, 132, 430, 22, ""); chkAwake.Checked = true;
+            chkWake = C<Toggle>(12, 156, 430, 22, ""); chkWake.Checked = true;
             lblVolume = C<Label>(12, 188, 110, 20, "");
             lblVolume.AutoEllipsis = true;
             trkVolume = C<TrackBar>(120, 178, 230, 34);
@@ -474,8 +499,8 @@ namespace TimerApp
             trkVolume.Minimum = 0; trkVolume.Maximum = 100; trkVolume.TickFrequency = 10; trkVolume.SmallChange = 5; trkVolume.LargeChange = 10;
             trkVolume.Value = 35;
             lblVolumeVal = C<Label>(355, 188, 60, 20, "35%");
-            chkUpdates = C<CheckBox>(12, 216, 430, 22, ""); chkUpdates.Checked = true;
-            btnUpdate = C<Button>(12, 246, 240, 30, "");
+            chkUpdates = C<Toggle>(12, 216, 430, 22, ""); chkUpdates.Checked = true;
+            btnUpdate = C<RoundButton>(12, 246, 240, 30, "");
             btnUpdate.AutoEllipsis = true;
             foreach (var c in new[] { chkDark, chkGame, chkAwake, chkWake, chkUpdates }) c.AutoEllipsis = true;
             grpSettings.Controls.AddRange(new Control[] { lblLanguage, cmbLanguage, lblAccent, cmbAccent, chkDark, chkGame, chkAwake, chkWake, lblVolume, trkVolume, lblVolumeVal, chkUpdates, btnUpdate });
@@ -492,29 +517,29 @@ namespace TimerApp
             trkOpacity.Minimum = 40; trkOpacity.Maximum = 100; trkOpacity.TickFrequency = 10; trkOpacity.SmallChange = 5; trkOpacity.LargeChange = 10;
             trkOpacity.Value = 85;
             lblOpacityVal = C<Label>(355, 58, 60, 20, "85%");
-            chkClickThrough = C<CheckBox>(12, 88, 430, 26, "");
+            chkClickThrough = C<Toggle>(12, 88, 430, 26, "");
             chkClickThrough.AutoEllipsis = true;
             grpMini.Controls.AddRange(new Control[] { lblMiniSize, cmbMiniSize, lblOpacity, trkOpacity, lblOpacityVal, chkClickThrough });
             chkClickThrough.BringToFront();
 
             grpMore = C<GroupBox>(10, 644, 455, 186, "");
-            chkStartup = C<CheckBox>(12, 22, 430, 22, "");
-            chkHotkeys = C<CheckBox>(12, 46, 430, 22, "");
+            chkStartup = C<Toggle>(12, 22, 430, 22, "");
+            chkHotkeys = C<Toggle>(12, 46, 430, 22, "");
             lblMelody = C<Label>(12, 78, 110, 20, "");
             cmbMelody = C<ComboBox>(125, 75, 180, 24);
             cmbMelody.DropDownStyle = ComboBoxStyle.DropDownList;
-            btnSoundFile = C<Button>(312, 74, 130, 26, "");
-            btnExport = C<Button>(12, 108, 212, 30, ""); btnImport = C<Button>(232, 108, 212, 30, "");
-            btnUndoUpdate = C<Button>(12, 144, 212, 30, ""); btnVersions = C<Button>(232, 144, 212, 30, "");
+            btnSoundFile = C<RoundButton>(312, 74, 130, 26, "");
+            btnExport = C<RoundButton>(12, 108, 212, 30, ""); btnImport = C<RoundButton>(232, 108, 212, 30, "");
+            btnUndoUpdate = C<RoundButton>(12, 144, 212, 30, ""); btnVersions = C<RoundButton>(232, 144, 212, 30, "");
             chkStartup.AutoEllipsis = true; chkHotkeys.AutoEllipsis = true; lblMelody.AutoEllipsis = true;
             foreach (var b in new[] { btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions }) b.AutoEllipsis = true;
             grpMore.Controls.AddRange(new Control[] { chkStartup, chkHotkeys, lblMelody, cmbMelody, btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions });
 
             grpAlerts = C<GroupBox>(10, 836, 455, 222, "");
-            chkTop = C<CheckBox>(12, 22, 430, 22, "");
-            chkRepeat = C<CheckBox>(12, 46, 430, 22, "");
-            chkAskCancel = C<CheckBox>(12, 70, 430, 22, ""); chkAskCancel.Checked = true;
-            chkCloseTray = C<CheckBox>(12, 94, 430, 22, "");
+            chkTop = C<Toggle>(12, 22, 430, 22, "");
+            chkRepeat = C<Toggle>(12, 46, 430, 22, "");
+            chkAskCancel = C<Toggle>(12, 70, 430, 22, ""); chkAskCancel.Checked = true;
+            chkCloseTray = C<Toggle>(12, 94, 430, 22, "");
             lblWarn = C<Label>(12, 129, 280, 20, ""); nudWarn = Num(300, 126, 0, 120, 0);
             lblSnooze = C<Label>(12, 159, 280, 20, ""); nudSnooze = Num(300, 156, 0, 120, 5);
             lblGoal = C<Label>(12, 189, 280, 20, ""); nudGoal = Num(300, 186, 0, 1440, 0);
@@ -596,18 +621,20 @@ namespace TimerApp
             if (Dark)
                 Pal = new Palette
                 {
-                    Back = Color.FromArgb(32, 32, 32), Fore = Color.FromArgb(240, 240, 240), Field = Color.FromArgb(45, 45, 45),
-                    Button = Color.FromArgb(45, 45, 45), Border = Color.FromArgb(68, 68, 68), Hover = Color.FromArgb(58, 58, 58),
-                    Press = Color.FromArgb(72, 72, 72), Nav = Color.FromArgb(25, 25, 25), Muted = Color.FromArgb(160, 160, 160),
+                    Back = Color.FromArgb(28, 28, 30), Fore = Color.FromArgb(242, 242, 242), Field = Color.FromArgb(54, 54, 58),
+                    Button = Color.FromArgb(54, 54, 58), Border = Color.FromArgb(62, 62, 66), Hover = Color.FromArgb(66, 66, 70),
+                    Press = Color.FromArgb(80, 80, 84), Nav = Color.FromArgb(20, 20, 22), Muted = Color.FromArgb(160, 160, 166),
+                    Card = Color.FromArgb(40, 40, 43),
                     Danger = Color.FromArgb(255, 153, 164), Pause = Color.FromArgb(253, 214, 99), Warn = Color.FromArgb(255, 99, 99),
                     OnAccent = Color.FromArgb(20, 20, 20)
                 };
             else
                 Pal = new Palette
                 {
-                    Back = Color.FromArgb(243, 243, 243), Fore = Color.FromArgb(27, 27, 27), Field = Color.White,
-                    Button = Color.FromArgb(251, 251, 251), Border = Color.FromArgb(206, 206, 206), Hover = Color.FromArgb(236, 236, 236),
-                    Press = Color.FromArgb(222, 222, 222), Nav = Color.FromArgb(232, 232, 232), Muted = Color.FromArgb(105, 105, 105),
+                    Back = Color.FromArgb(242, 243, 245), Fore = Color.FromArgb(27, 27, 30), Field = Color.FromArgb(247, 247, 249),
+                    Button = Color.FromArgb(247, 247, 249), Border = Color.FromArgb(221, 222, 226), Hover = Color.FromArgb(234, 235, 238),
+                    Press = Color.FromArgb(222, 223, 227), Nav = Color.FromArgb(230, 231, 235), Muted = Color.FromArgb(100, 100, 108),
+                    Card = Color.White,
                     Danger = Color.FromArgb(196, 43, 28), Pause = Color.FromArgb(157, 93, 0), Warn = Color.FromArgb(196, 43, 28),
                     OnAccent = Color.White
                 };
@@ -615,23 +642,30 @@ namespace TimerApp
             Pal.Accent = Dark ? Color.FromArgb(a[3], a[4], a[5]) : Color.FromArgb(a[0], a[1], a[2]);
             // The mini window is always dark, so it uses the bright version
             AccentMini = Color.FromArgb(a[3], a[4], a[5]);
+            Draw.P = Pal;
         }
 
         public void SetTitleTheme(Form f)
         {
             try { Native.DarkTitle(f.Handle, Dark); } catch { }
+            // Windows 11: the title bar has the color of the page bar, so they look like one piece
+            try { Native.CaptionColor(f.Handle, f == this ? Pal.Nav : Pal.Back, Pal.Fore, Pal.Border); } catch { }
         }
 
         public void SetControlTheme(Control root)
         {
             var p = Pal;
-            var todo = new Stack<Control>();
-            todo.Push(root);
+            // Things inside a card (group box or tile) get the card color
+            var todo = new Stack<KeyValuePair<Control, bool>>();
+            todo.Push(new KeyValuePair<Control, bool>(root, false));
             while (todo.Count > 0)
             {
-                Control x = todo.Pop();
+                Control x = todo.Peek().Key;
+                bool card = todo.Pop().Value || x is GroupBox || x is Tile;
                 if (x is Form) SetTitleTheme((Form)x);
-                if (x is TextBox || x is ComboBox || x is NumericUpDown || x is ListBox || x is DateTimePicker || x is ListView) x.BackColor = p.Field;
+                if (x is ComboBox) ((ComboBox)x).FlatStyle = FlatStyle.Flat;
+                if (x is TextBox && ((TextBox)x).BorderStyle == BorderStyle.None) x.BackColor = p.Card;
+                else if (x is TextBox || x is ComboBox || x is NumericUpDown || x is ListBox || x is DateTimePicker || x is ListView) x.BackColor = p.Field;
                 else if (x is Button)
                 {
                     var b = (Button)x;
@@ -643,9 +677,10 @@ namespace TimerApp
                     b.FlatAppearance.MouseDownBackColor = p.Press;
                     b.BackColor = p.Button;
                 }
-                else if (!(x is RadioButton && NavButtons.Contains((RadioButton)x))) x.BackColor = p.Back;
+                else if (x is LinkLabel) { x.BackColor = card ? p.Card : p.Back; ((LinkLabel)x).LinkColor = p.Accent; ((LinkLabel)x).ActiveLinkColor = p.Accent; }
+                else if (!(x is NavButton)) x.BackColor = card ? p.Card : p.Back;
                 x.ForeColor = p.Fore;
-                foreach (Control c in x.Controls) todo.Push(c);
+                foreach (Control c in x.Controls) todo.Push(new KeyValuePair<Control, bool>(c, card));
             }
         }
 
@@ -683,27 +718,19 @@ namespace TimerApp
             var s = (GroupBox)sender;
             var p = Pal;
             if (p == null) return;
+            // 9.1: a filled card with round corners; the title is a small heading inside it
             Graphics g = e.Graphics;
-            g.Clear(s.BackColor);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            int h = TextRenderer.MeasureText("Ag", GroupFont).Height;
-            int top = h / 2, d = S(12), w = s.Width - 1, bottom = s.Height - 1;
-            using (var path = new GraphicsPath())
+            g.Clear(Draw.ParentBack(s));
+            Draw.Smooth(g);
+            using (var path = Draw.Round(new RectangleF(0.5f, 0.5f, s.Width - 1.5f, s.Height - 1.5f), S(10)))
+            using (var b = new SolidBrush(p.Card))
             using (var pen = new Pen(p.Border))
             {
-                path.AddArc(0, top, d, d, 180, 90);
-                path.AddArc(w - d, top, d, d, 270, 90);
-                path.AddArc(w - d, bottom - d, d, d, 0, 90);
-                path.AddArc(0, bottom - d, d, d, 90, 90);
-                path.CloseFigure();
+                g.FillPath(b, path);
                 g.DrawPath(pen, path);
             }
             if (!string.IsNullOrEmpty(s.Text))
-            {
-                int tw = TextRenderer.MeasureText(s.Text, GroupFont).Width;
-                using (var bg = new SolidBrush(s.BackColor)) g.FillRectangle(bg, S(8), 0, tw, h);
-                TextRenderer.DrawText(g, s.Text, GroupFont, new Point(S(8), 0), s.ForeColor);
-            }
+                TextRenderer.DrawText(g, s.Text.ToUpper(CultureInfo.CurrentCulture), GroupFont, new Point(S(11), S(5)), p.Muted, TextFormatFlags.NoPrefix);
         }
 
         public void UpdateNav()
@@ -720,11 +747,9 @@ namespace TimerApp
                 bool on = tabs.SelectedIndex == i;
                 if (b.Checked != on) b.Checked = on;
                 b.BackColor = p.Nav;
-                b.FlatAppearance.CheckedBackColor = p.Back;
-                b.FlatAppearance.MouseOverBackColor = p.Hover;
-                b.FlatAppearance.MouseDownBackColor = p.Press;
                 b.ForeColor = on ? p.Accent : p.Fore;
                 b.Font = on ? NavFontOn : NavFont;
+                b.Invalidate();
             }
         }
 
@@ -752,6 +777,11 @@ namespace TimerApp
             foreach (var l in new[] { lblKeys, lblStatsNote, lblLapHint }.Concat(ToolHelp)) l.ForeColor = Pal.Muted;
             btnDelete.ForeColor = Pal.Danger;
             if (State == "idle") lblTime.ForeColor = Pal.Accent;
+            foreach (var v in StatValues) v.ForeColor = Pal.Accent;
+            foreach (var l in StatLabels) l.ForeColor = Pal.Muted;
+            lblAboutVer.ForeColor = Pal.Muted;
+            // Own controls draw with the theme colors: draw them again
+            Invalidate(true);
             SetStartStyle();
             UpdateNav();
             pnlChart.Invalidate();

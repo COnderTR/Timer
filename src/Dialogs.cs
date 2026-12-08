@@ -34,7 +34,7 @@ namespace TimerApp
             p.TopMost = true;
             var l = new Label { Text = text, Font = new Font("Segoe UI", 11), TextAlign = ContentAlignment.MiddleCenter };
             l.SetBounds(S(10), S(10), S(360), S(88));
-            var b = new Button { Text = T("ok") };
+            var b = new RoundButton { Text = T("ok") };
             b.SetBounds(S(140), S(106), S(100), S(32));
             b.Click += (s, e) => p.Close();
             p.Controls.AddRange(new Control[] { l, b });
@@ -43,7 +43,7 @@ namespace TimerApp
             if (snooze && mins > 0)
             {
                 b.SetBounds(S(60), S(106), S(110), S(32));
-                var z = new Button { Text = TF("snooze", mins), AutoEllipsis = true, Tag = text };
+                var z = new RoundButton { Text = TF("snooze", mins), AutoEllipsis = true, Tag = text };
                 z.SetBounds(S(180), S(106), S(140), S(32));
                 z.Click += (s, e) => { AddSnoozeTimer((string)z.Tag); p.Close(); };
                 p.Controls.Add(z);
@@ -76,15 +76,15 @@ namespace TimerApp
                 Button ok;
                 if (yesNo)
                 {
-                    ok = C<Button>(228, 394, 120, 34, m.T("updNow"));
-                    var no = C<Button>(353, 394, 105, 34, m.T("updLater"));
+                    ok = C<RoundButton>(228, 394, 120, 34, m.T("updNow"));
+                    var no = C<RoundButton>(353, 394, 105, 34, m.T("updLater"));
                     no.DialogResult = DialogResult.Cancel;
                     f.CancelButton = no;
                     f.Controls.Add(no);
                 }
                 else
                 {
-                    ok = C<Button>(353, 394, 105, 34, m.T("ok"));
+                    ok = C<RoundButton>(353, 394, 105, 34, m.T("ok"));
                     f.CancelButton = ok;
                 }
                 ok.DialogResult = DialogResult.OK;
@@ -103,8 +103,8 @@ namespace TimerApp
             {
                 var l = C<Label>(12, 10, 356, 40, prompt);
                 var t = C<TextBox>(12, 52, 356, 24, def);
-                var ok = C<Button>(168, 88, 100, 32, m.T("ok"));
-                var no = C<Button>(273, 88, 95, 32, m.T("cancel"));
+                var ok = C<RoundButton>(168, 88, 100, 32, m.T("ok"));
+                var no = C<RoundButton>(273, 88, 95, 32, m.T("cancel"));
                 ok.DialogResult = DialogResult.OK; no.DialogResult = DialogResult.Cancel;
                 f.Controls.AddRange(new Control[] { l, t, ok, no });
                 f.AcceptButton = ok; f.CancelButton = no;
@@ -135,7 +135,7 @@ namespace TimerApp
 
             var txtLink = C<TextBox>(185, 38, 295, 24, "https://");
             var txtFile = C<TextBox>(185, 74, 200, 24, "");
-            var btnBrowse = C<Button>(390, 73, 90, 26, m.T("browse"));
+            var btnBrowse = C<RoundButton>(390, 73, 90, 26, m.T("browse"));
             var cmbKill = C<ComboBox>(185, 110, 295, 24);
             cmbKill.DropDownStyle = ComboBoxStyle.DropDown;
             var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -166,12 +166,12 @@ namespace TimerApp
                 using (var dlg = new OpenFileDialog()) if (dlg.ShowDialog(f) == DialogResult.OK) txtFile.Text = dlg.FileName;
             };
 
-            var chkAppend = C<CheckBox>(10, 362, 470, 24, m.T("hAppend"));
+            var chkAppend = C<Toggle>(10, 362, 470, 24, m.T("hAppend"));
             string current = m.cmbCommand.Text.Trim();
             chkAppend.Enabled = current != "" && !current.Equals("LOOP", StringComparison.OrdinalIgnoreCase);
             f.Controls.Add(chkAppend);
-            var btnOk = C<Button>(260, 397, 120, 32, m.T("useCmd"));
-            var btnNo = C<Button>(385, 397, 95, 32, m.T("cancel"));
+            var btnOk = C<RoundButton>(260, 397, 120, 32, m.T("useCmd"));
+            var btnNo = C<RoundButton>(385, 397, 95, 32, m.T("cancel"));
             btnOk.DialogResult = DialogResult.OK; btnNo.DialogResult = DialogResult.Cancel;
             f.Controls.AddRange(new Control[] { btnOk, btnNo });
             f.AcceptButton = btnOk; f.CancelButton = btnNo;
@@ -263,8 +263,8 @@ namespace TimerApp
                     c.Items.Add(string.Format("{0}   ({1}){2}", Json.Str(r, "name"), pub.Length >= 10 ? pub.Substring(0, 10) : pub, mark));
                 }
                 c.SelectedIndex = 0;
-                var ok = C<Button>(178, 124, 110, 32, m.T("verInstall"));
-                var no = C<Button>(293, 124, 95, 32, m.T("cancel"));
+                var ok = C<RoundButton>(178, 124, 110, 32, m.T("verInstall"));
+                var no = C<RoundButton>(293, 124, 95, 32, m.T("cancel"));
                 ok.DialogResult = DialogResult.OK; no.DialogResult = DialogResult.Cancel;
                 f.Controls.AddRange(new Control[] { l, c, ok, no });
                 f.AcceptButton = ok; f.CancelButton = no;
@@ -280,10 +280,10 @@ namespace TimerApp
             using (var f = MainForm.NewDialog(m.T("setupTitle"), 440, 190, FormStartPosition.CenterScreen))
             {
                 var l = C<Label>(15, 15, 410, 70, m.TF("setupText", MainForm.Version, MainForm.InstallDir));
-                var c = C<CheckBox>(15, 95, 410, 24, m.T("setupDesktop"));
+                var c = C<Toggle>(15, 95, 410, 24, m.T("setupDesktop"));
                 c.Checked = true;
-                var ok = C<Button>(215, 140, 110, 34, m.T("setupInstall"));
-                var no = C<Button>(330, 140, 95, 34, m.T("cancel"));
+                var ok = C<RoundButton>(215, 140, 110, 34, m.T("setupInstall"));
+                var no = C<RoundButton>(330, 140, 95, 34, m.T("cancel"));
                 ok.DialogResult = DialogResult.OK; no.DialogResult = DialogResult.Cancel;
                 f.Controls.AddRange(new Control[] { l, c, ok, no });
                 f.AcceptButton = ok; f.CancelButton = no;

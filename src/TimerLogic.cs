@@ -569,7 +569,16 @@ namespace TimerApp
         {
             lblTime.Text = text;
             lblTime.ForeColor = color;
+            heroBar.Value = TimerFraction();
             if (mini.Visible) { miniTime.Text = text; UpdateMiniInfo(); }
+        }
+
+        public double TimerFraction()
+        {
+            // How much of a Countdown, At a time or Pomodoro phase is done (-1 = nothing to show)
+            if (State == "idle" || (RunMode != "COUNTDOWN" && RunMode != "CLOCK" && RunMode != "POMODORO") || Total <= 0) return -1;
+            double left = State == "paused" ? PauseLeft.TotalSeconds : (EndTime - DateTime.Now).TotalSeconds;
+            return Math.Max(0.0, Math.Min(1.0, (Total - left) / Total));
         }
 
         public void UpdateMiniInfo()
@@ -579,12 +588,7 @@ namespace TimerApp
             bool showInfo = cmbMiniSize.SelectedIndex >= 1 && State != "idle";
             miniInfo.Visible = showInfo;
             if (showInfo && miniInfo.Text != lblStatus.Text) miniInfo.Text = lblStatus.Text;
-            double frac = -1;
-            if (State != "idle" && (RunMode == "COUNTDOWN" || RunMode == "CLOCK" || RunMode == "POMODORO") && Total > 0)
-            {
-                double left = State == "paused" ? PauseLeft.TotalSeconds : (EndTime - DateTime.Now).TotalSeconds;
-                frac = Math.Max(0.0, Math.Min(1.0, (Total - left) / Total));
-            }
+            double frac = TimerFraction();
             miniBar.Visible = frac >= 0;
             if (frac >= 0) miniFill.Width = (int)(miniBar.ClientSize.Width * frac);
         }
@@ -667,6 +671,7 @@ namespace TimerApp
                 tray.Text = "Timer " + Version;
                 Text = "Timer " + Version + " by CanOnder";
                 lblTime.ForeColor = Pal.Accent;
+                heroBar.Value = -1;
                 SetTaskbarProgress(0, 0, 1);
             }
             UpdateButtons();
@@ -1282,6 +1287,7 @@ namespace TimerApp
                 }
             }
             if (mini.IsHandleCreated) { try { Native.ClickThrough(mini.Handle, chkClickThrough.Checked); } catch { } }
+            try { Native.RoundCorners(mini.Handle); } catch { }
         }
 
         public void ShowMini(bool noActivate = false)
@@ -1436,41 +1442,61 @@ namespace TimerApp
         void PaintChart(object sender, PaintEventArgs e)
         {
             var data = ChartData;
-            if (data == null || data.Count == 0 || Pal == null) return;
+            if (Pal == null) return;
             var s = (Control)sender;
             Graphics g = e.Graphics;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            // 9.1: the chart is a card; bars have round tops and a soft gradient
+            g.Clear(Draw.ParentBack(s));
+            Draw.Smooth(g);
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             float w = s.ClientSize.Width, h = s.ClientSize.Height;
+            using (var card = Draw.Round(new RectangleF(0.5f, 0.5f, w - 1.5f, h - 1.5f), S(10)))
+            using (var cb = new SolidBrush(Pal.Card))
+            using (var cp = new Pen(Pal.Border))
+            {
+                g.FillPath(cb, card);
+                g.DrawPath(cp, card);
+            }
+            if (data == null || data.Count == 0) return;
             int max = Math.Max(1, data.Max(d => d.Value));
             int n = data.Count;
-            float slot = (w - S(20)) / n;
-            float barW = slot * 0.6f;
-            float bse = h - S(24);
-            float top = S(22);
-            using (var bar = new SolidBrush(Pal.Accent))
+            float slot = (w - S(24)) / n;
+            float barW = slot * (n <= 7 ? 0.5f : 0.62f);
+            float bse = h - S(26);
+            float top = S(26);
             using (var txt = new SolidBrush(Pal.Fore))
-            using (var pen = new Pen(Pal.Muted))
+            using (var muted = new SolidBrush(Pal.Muted))
+            using (var pen = new Pen(Pal.Border))
             {
-                g.DrawLine(pen, S(10), bse, w - S(10), bse);
+                g.DrawLine(pen, S(12), bse, w - S(12), bse);
                 for (int i = 0; i < n; i++)
                 {
                     int v = data[i].Value;
                     float bh = (bse - top) * v / max;
-                    float x = S(10) + i * slot + (slot - barW) / 2;
-                    if (bh > 0) g.FillRectangle(bar, x, bse - bh, barW, bh);
+                    float x = S(12) + i * slot + (slot - barW) / 2;
+                    if (bh > 0)
+                    {
+                        float rad = Math.Min(barW / 2, S(5));
+                        var br = new RectangleF(x, bse - bh, barW, bh + rad);
+                        var clip = g.Clip;
+                        g.SetClip(new RectangleF(x - 1, bse - bh - 1, barW + 2, bh + 1));
+                        using (var path = Draw.Round(br, rad))
+                        using (var fill = new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(x, bse - bh - 1, barW, bh + 2), Pal.Accent, Draw.Mix(Pal.Accent, Pal.Card, 0.45), 90f))
+                            g.FillPath(fill, path);
+                        g.Clip = clip;
+                    }
                     string label = data[i].Key;
                     if (!string.IsNullOrEmpty(label))
                     {
                         SizeF sz = g.MeasureString(label, s.Font);
-                        g.DrawString(label, s.Font, txt, x + barW / 2 - sz.Width / 2, bse + 4);
+                        g.DrawString(label, s.Font, muted, x + barW / 2 - sz.Width / 2, bse + 4);
                     }
                     // 30 bars are narrow: minutes only above bars that have some
                     if (n <= 7 || v > 0)
                     {
                         string vt = v.ToString();
                         SizeF sz2 = g.MeasureString(vt, s.Font);
-                        g.DrawString(vt, s.Font, txt, x + barW / 2 - sz2.Width / 2, bse - bh - sz2.Height - 1);
+                        g.DrawString(vt, s.Font, v > 0 ? txt : muted, x + barW / 2 - sz2.Width / 2, bse - bh - sz2.Height - 1);
                     }
                 }
             }

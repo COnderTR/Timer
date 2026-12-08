@@ -38,6 +38,19 @@ namespace TimerApp {
             int v = dark ? 1 : 0;
             try { if (DwmSetWindowAttribute(hwnd, 20, ref v, 4) != 0) DwmSetWindowAttribute(hwnd, 19, ref v, 4); } catch { }
         }
+        // Windows 11 (build 22000+): colors of the title bar, its text and the window border
+        public static void CaptionColor(IntPtr hwnd, System.Drawing.Color caption, System.Drawing.Color text, System.Drawing.Color border) {
+            if (Environment.OSVersion.Version.Build < 22000) return;
+            int c = caption.R | (caption.G << 8) | (caption.B << 16);
+            int t = text.R | (text.G << 8) | (text.B << 16);
+            int b = border.R | (border.G << 8) | (border.B << 16);
+            try { DwmSetWindowAttribute(hwnd, 35, ref c, 4); DwmSetWindowAttribute(hwnd, 36, ref t, 4); DwmSetWindowAttribute(hwnd, 34, ref b, 4); } catch { }
+        }
+        // Windows 11: round corners also for windows without a frame (the mini timer)
+        public static void RoundCorners(IntPtr hwnd) {
+            int v = 2;
+            try { DwmSetWindowAttribute(hwnd, 33, ref v, 4); } catch { }
+        }
         [DllImport("shell32.dll")]
         static extern int SHQueryUserNotificationState(out int state);
         [StructLayout(LayoutKind.Sequential)]
