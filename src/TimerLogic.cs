@@ -29,6 +29,7 @@ namespace TimerApp
         public static readonly DateTime SessionStart = DateTime.Now;
         public TimeSpan PauseLeft, SwAccum, LapLast;
         public bool WarnDone, EndArmed, AwakeOn, WakeWarned, AlarmLooping, Deleted, AskInstalled = true, UpdateBusy;
+        public bool OldDataAsked, ExampleProfilesMade;
         public HashSet<int> ProcKnown = new HashSet<int>();
         public long NetLastBytes = -1;
         public double NetRate;
@@ -286,6 +287,7 @@ namespace TimerApp
             }
             // First start: example profiles
             Log.Write("INFO", "PROFILE", "Example profiles created (first start)");
+            ExampleProfilesMade = true;
             Profiles.Add(NewProfile("Shutdown PC in 1 hour", "COUNTDOWN", 3600, "", "shutdown /s /t 60", true));
             Profiles.Add(NewProfile("Bedtime shutdown", "CLOCK", 0, "01:00", "shutdown /s /t 120", true));
             Profiles.Add(NewProfile("Study reminder 45m", "COUNTDOWN", 2700, "", "MSG: Study time is over. Take a break.", false));
@@ -422,7 +424,7 @@ namespace TimerApp
                 { "miniSize", cmbMiniSize.SelectedIndex }, { "miniOpacity", trkOpacity.Value }, { "clickThrough", chkClickThrough.Checked },
                 { "days", string.Join(",", GetClockDays()) }, { "idleMin", (int)nudIdleMin.Value }, { "netKb", (int)nudNetKb.Value },
                 { "melody", cmbMelody.SelectedIndex }, { "soundFile", SoundFile }, { "hotkeys", chkHotkeys.Checked }, { "chartDays", cmbChart.SelectedIndex },
-                { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled },
+                { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled }, { "oldDataAsked", OldDataAsked },
                 { "top", chkTop.Checked }, { "repeatAlarm", chkRepeat.Checked }, { "warnMin", (int)nudWarn.Value }, { "snoozeMin", (int)nudSnooze.Value },
                 { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value } };
         }
@@ -534,6 +536,7 @@ namespace TimerApp
                 if (v >= 0 && v <= 1) cmbChart.SelectedIndex = v;
                 if (Json.Str(o, "skipVersion") != "") SkipVersion = Json.Str(o, "skipVersion");
                 if (Has(o, "askInstalled")) AskInstalled = Json.Bool(o, "askInstalled");
+                if (Has(o, "oldDataAsked")) OldDataAsked = Json.Bool(o, "oldDataAsked");
                 if (Has(o, "extras")) ImportExtras(Json.List(o, "extras"));
                 if (Has(o, "top")) { chkTop.Checked = Json.Bool(o, "top"); TopMost = chkTop.Checked; }
                 if (Has(o, "repeatAlarm")) chkRepeat.Checked = Json.Bool(o, "repeatAlarm");

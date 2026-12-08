@@ -2,26 +2,27 @@
 namespace TimerApp {
     static class WhatsNew {
         public const string Text =
-            "WHAT'S NEW IN 9.2\n" +
+            "WHAT'S NEW IN 9.1\n" +
             "- Added modern scroll bars (dark in the dark theme)\n" +
             "- Added a notification when the Windows clock is changed while a timer runs\n" +
+            "- Added warnings before going back to an older version: no updates, no support, settings that are lost\n" +
+            "- Added an offer to go through Timer 6.0 when settings of Timer 3.1 or older are found\n" +
+            "- Added Timer 2.3, 3.1 and 4.0 to the list of versions\n" +
             "- Removed the page name that popped up over the page bar\n" +
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
             "- Fixed the Start button not working after the Windows clock was changed\n" +
             "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
-            "- Fixed going back to 4.1 or older without a warning: those versions cannot update themselves\n" +
+            "- Fixed the order of the list of versions: newest first\n" +
             "\n" +
-            "WHAT'S NEW IN 9.1\n" +
+            "WHAT'S NEW IN 9.0\n" +
+            "- Added a new Timer written in C#: it opens faster and uses less memory\n" +
+            "- Added Windows 7 support without PowerShell (only .NET Framework 4.5 is needed)\n" +
             "- Added a new design: cards, round buttons, switches and day chips\n" +
             "- Added a bar under the time that fills up while the timer runs\n" +
             "- Added statistics tiles and a smoother chart\n" +
             "- Added a title bar in the color of the page bar (Windows 11)\n" +
             "- Added round corners to the mini timer (Windows 11)\n" +
             "- Added the Timer website: condertr.github.io/Timer\n" +
-            "\n" +
-            "WHAT'S NEW IN 9.0\n" +
-            "- Added a new Timer written in C#: it opens faster and uses less memory\n" +
-            "- Added Windows 7 support without PowerShell (only .NET Framework 4.5 is needed)\n" +
             "- Removed the PowerShell version (Timer.ps1 and Timer.bat); Timer.bat users get Timer.exe once\n" +
             "\n" +
             "WHAT'S NEW IN 8.1\n" +

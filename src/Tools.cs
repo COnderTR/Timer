@@ -281,7 +281,7 @@ namespace TimerApp
             return false;
         }
 
-        public void InstallUpdate(IDictionary<string, object> rel, string tag)
+        public void InstallUpdate(IDictionary<string, object> rel, string tag, Action beforeClose = null)
         {
             IDictionary<string, object> asset = null;
             foreach (IDictionary<string, object> a in Json.List(rel, "assets")) if (Json.Str(a, "name") == "Timer.exe") asset = a;
@@ -325,7 +325,7 @@ namespace TimerApp
                     return;
                 }
                 Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", true } });
-                SaveSettings();
+                if (beforeClose != null) beforeClose(); else SaveSettings();
                 ExitReason = "update to " + tag;
                 Deleted = true;   // close without questions
                 Close();
@@ -353,6 +353,64 @@ namespace TimerApp
             Close();
         }
 
+        public static bool HasExe(IDictionary<string, object> rel)
+        {
+            foreach (IDictionary<string, object> a in Json.List(rel, "assets")) if (Json.Str(a, "name") == "Timer.exe") return true;
+            return false;
+        }
+
+        public static bool IsWin7 { get { var v = Environment.OSVersion.Version; return v.Major == 6 && v.Minor <= 1; } }
+
+        // What changes when going back to this version, and the question to go on
+        bool AskOtherVersion(IDictionary<string, object> rel, string tag)
+        {
+            var keys = Core.VersionWarnings(tag, Version, IsWin7);
+            bool exe = HasExe(rel);
+            if (keys.Count == 0 && exe) return true;
+            var sb = new StringBuilder(TF("verHead", tag));
+            sb.Append("\n\n");
+            foreach (string k in keys) sb.Append(T(k)).Append("\n");
+            sb.Append("\n").Append(TF(exe ? "verAnyway" : "verBatchOpen", tag));
+            bool yes = AskYesNo(sb.ToString(), MessageBoxIcon.Warning);
+            Log.Write("INFO", "UPDATE", "Warnings for another version shown", new LD { { "tag", tag }, { "warnings", keys }, { "has_exe", exe }, { "go_on", yes } });
+            return yes;
+        }
+
+        // Settings of Timer 3.1 or older (or the batch files of 2.x): only Timer 6.0 takes them over.
+        // Offers to go to 6.0 first (asked once). True when 6.0 is being installed.
+        bool OfferRouteVia60()
+        {
+            string pf = Path.Combine(Root, "profiles");
+            bool batch = File.Exists(Path.Combine(Root, "config.bat"));
+            try { batch = batch || (Directory.Exists(pf) && Directory.GetFiles(pf, "*.bat").Length > 0); } catch { }
+            string prev = Saved == null ? "" : Core.GetPreviousVersion(Json.Str(Saved, "lastVersion"), Log.Recent, Saved.Keys, Version);
+            if (!Core.NeedsRouteVia60(prev, batch)) return false;
+            OldDataAsked = true;
+            bool yes = AskYesNo(T("oldDataQ"));
+            Log.Write("INFO", "UPDATE", "Old settings found, Timer 6.0 offered", new LD { { "previous", prev }, { "batch_files", batch }, { "install_6_0", yes } });
+            if (!yes) return false;
+            RunBackground(() => Web("https://api.github.com/repos/" + Repo + "/releases/tags/v6.0", null, 10000), (res, err, ms) =>
+            {
+                IDictionary<string, object> rel = null;
+                try { if (err == null) rel = Json.Parse(res as string) as IDictionary<string, object>; } catch (Exception e) { err = e.Message; }
+                if (rel == null)
+                {
+                    Log.Write("WARN", "UPDATE", "Timer 6.0 could not be loaded", new LD { { "error", err } });
+                    SaveSettings();
+                    ShowInfo(TF("updFailed", err));
+                    return;
+                }
+                InstallUpdate(rel, "6.0", () =>
+                {
+                    // Timer 6.0 takes the old files over only on its first start: remove what this version made
+                    if (Saved == null) try { File.Delete(SettingsFile); } catch { }
+                    if (ExampleProfilesMade) try { File.Delete(ProfileFile); } catch { }
+                    Log.Write("INFO", "UPDATE", "Files of this version removed for Timer 6.0", new LD { { "settings", Saved == null }, { "profiles", ExampleProfilesMade } });
+                });
+            });
+            return true;
+        }
+
         public void ShowVersions()
         {
             if (State != "idle") { ShowInfo(T("stopFirst")); return; }
@@ -374,14 +432,18 @@ namespace TimerApp
                 }
                 catch (Exception e) { Log.Write("WARN", "UPDATE", "List of versions could not be read", Log.Error(e)); }
                 if (rels.Count == 0) return;
+                // GitHub lists the releases in the order they were made: sort by version, newest first
+                rels.Sort((a, b) => Core.CompareTags(Json.Str(a, "tag_name"), Json.Str(b, "tag_name")));
                 int pick = Dialogs.PickVersion(this, rels);
                 if (pick < 0) return;
                 var rel = rels[pick];
                 string tag = TagOf(rel);
-                // Versions before 4.2 have no updater: going back to them needs a new download later
-                if (!CanSelfUpdate(tag) && !AskYesNo(TF("verNoUpdQ", tag), MessageBoxIcon.Warning))
+                if (!AskOtherVersion(rel, tag)) return;
+                if (!HasExe(rel))
                 {
-                    Log.Write("INFO", "UPDATE", "Version without updates not installed (user said no)", new LD { { "tag", tag } });
+                    // The batch versions are a zip: open their page
+                    Log.Write("INFO", "UPDATE", "Download page of a batch version opened", new LD { { "tag", tag } });
+                    try { Process.Start(Json.Str(rel, "html_url")); } catch (Exception e) { Log.Write("WARN", "UPDATE", "Page could not be opened", Log.Error(e)); }
                     return;
                 }
                 Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version } });

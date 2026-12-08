@@ -416,6 +416,8 @@ namespace TimerApp
                     ShowInfo(TF("setupFailed", ex.Message));
                 }
             }
+            // Updated from 3.1 or older: their settings come over only through Timer 6.0
+            if (!TestMode && !OldDataAsked && OfferRouteVia60()) return;
             // Updated from an older version: show everything that is new since then (once)
             if (Saved != null && !TestMode)
             {

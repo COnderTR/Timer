@@ -312,6 +312,38 @@ namespace TimerApp
             return CleanNotes(fallback).Replace("\n", "\r\n");
         }
 
+        // ---------- Going back to an older version ----------
+        // The warning lines (Lang keys) shown before another version is installed. Empty for this or a newer version.
+        public static List<string> VersionWarnings(string tag, string current, bool win7)
+        {
+            var list = new List<string>();
+            Version t = ParseVersion(tag), c = ParseVersion(current);
+            if (t == null || c == null || t >= c) return list;
+            list.Add("verNoSupport");
+            if (t < new Version(4, 2)) list.Add("verNoUpdLine");        // no updater before 4.2
+            if (t < new Version(3, 0)) list.Add("verBatchSettings");    // batch versions do not read timer.json
+            else list.Add("verNewLost");
+            if (t < new Version(4, 0)) list.Add("verVia60");            // 2.3 - 3.1: back only through 6.0
+            if (win7 && t < new Version(9, 0)) list.Add("verNoWin7");   // PowerShell versions
+            return list;
+        }
+
+        // Settings of 3.1 or older (or the batch files of 2.x) were found: only Timer 6.0 takes them over
+        public static bool NeedsRouteVia60(string previous, bool batchFiles)
+        {
+            Version p = ParseVersion(previous);
+            if (p != null) return p < new Version(4, 0);
+            return batchFiles;
+        }
+
+        // Newest version first; tags that are not versions go last
+        public static int CompareTags(string a, string b)
+        {
+            Version x = ParseVersion(a), y = ParseVersion(b);
+            if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+            return y.CompareTo(x);
+        }
+
         public static string GetPreviousVersion(string lastVersion, IList<string> lines, ICollection<string> savedKeys, string current)
         {
             // Which version ran before this one, to show what is new since then:

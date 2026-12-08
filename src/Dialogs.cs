@@ -259,7 +259,7 @@ namespace TimerApp
                 foreach (var r in rels)
                 {
                     string tag = Json.Str(r, "tag_name").TrimStart('v', 'V');
-                    string mark = (tag == MainForm.Version ? "  <" : "") + (MainForm.CanSelfUpdate(tag) ? "" : "  " + m.T("verNoUpd"));
+                    string mark = (tag == MainForm.Version ? "  <" : "") + (!MainForm.HasExe(r) ? "  " + m.T("verBatchTag") : MainForm.CanSelfUpdate(tag) ? "" : "  " + m.T("verNoUpd"));
                     string pub = Json.Str(r, "published_at");
                     c.Items.Add(string.Format("{0}   ({1}){2}", Json.Str(r, "name"), pub.Length >= 10 ? pub.Substring(0, 10) : pub, mark));
                 }
