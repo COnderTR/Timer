@@ -227,6 +227,7 @@ namespace TimerApp
                         Assert(count >= 1, "versions listed", new LD { { "count", count }, { "error", web[1] } });
                         string n = Core.GetReleaseNotes((string)web[0], "6.1", "7.0", "");
                         Assert(n.Contains("Timer 7.0") && n.Contains("Timer 6.2"), "notes of all versions in between", new LD { { "chars", n.Length } });
+                        Assert(!MainForm.CanSelfUpdate("4.1") && MainForm.CanSelfUpdate("4.2") && MainForm.CanSelfUpdate("9.2"), "versions before 4.2 are marked as not updating");
                         string w = Core.GetWhatsNewSince(WhatsNew.Text, "4.2", MainForm.Version);
                         Assert(Regex.IsMatch(w, "IN 4\\.3") && !Regex.IsMatch(w, "IN 4\\.2\\s") && !w.Contains("CREDITS"), "what is new since 4.2", new LD { { "chars", w.Length } }); } },
                 new Step { Name = "add and remove time",

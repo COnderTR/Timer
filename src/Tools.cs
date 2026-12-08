@@ -184,6 +184,15 @@ namespace TimerApp
         // ============================================================
         static string TagOf(IDictionary<string, object> rel) { return Json.Str(rel, "tag_name").TrimStart('v', 'V'); }
 
+        // The first version that can update itself
+        public static readonly System.Version FirstSelfUpdate = new System.Version(4, 2);
+
+        public static bool CanSelfUpdate(string tag)
+        {
+            var v = ToVersion(tag);
+            return v == null || v >= FirstSelfUpdate;
+        }
+
         static System.Version ToVersion(string s)
         {
             System.Version v;
@@ -369,6 +378,12 @@ namespace TimerApp
                 if (pick < 0) return;
                 var rel = rels[pick];
                 string tag = TagOf(rel);
+                // Versions before 4.2 have no updater: going back to them needs a new download later
+                if (!CanSelfUpdate(tag) && !AskYesNo(TF("verNoUpdQ", tag), MessageBoxIcon.Warning))
+                {
+                    Log.Write("INFO", "UPDATE", "Version without updates not installed (user said no)", new LD { { "tag", tag } });
+                    return;
+                }
                 Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version } });
                 InstallUpdate(rel, tag);
             });

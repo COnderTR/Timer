@@ -9,6 +9,7 @@ namespace TimerApp {
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
             "- Fixed the Start button not working after the Windows clock was changed\n" +
             "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
+            "- Fixed going back to 4.1 or older without a warning: those versions cannot update themselves\n" +
             "\n" +
             "WHAT'S NEW IN 9.1\n" +
             "- Added a new design: cards, round buttons, switches and day chips\n" +

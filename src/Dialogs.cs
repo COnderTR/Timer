@@ -258,7 +258,8 @@ namespace TimerApp
                 c.DropDownStyle = ComboBoxStyle.DropDownList;
                 foreach (var r in rels)
                 {
-                    string mark = Json.Str(r, "tag_name").TrimStart('v', 'V') == MainForm.Version ? "  <" : "";
+                    string tag = Json.Str(r, "tag_name").TrimStart('v', 'V');
+                    string mark = (tag == MainForm.Version ? "  <" : "") + (MainForm.CanSelfUpdate(tag) ? "" : "  " + m.T("verNoUpd"));
                     string pub = Json.Str(r, "published_at");
                     c.Items.Add(string.Format("{0}   ({1}){2}", Json.Str(r, "name"), pub.Length >= 10 ? pub.Substring(0, 10) : pub, mark));
                 }
