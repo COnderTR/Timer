@@ -146,6 +146,29 @@ namespace TimerApp
             return c;
         }
 
+        static readonly Font HeadFont = new Font("Segoe UI Semibold", 8.25f);
+
+        void ModernList(ListView lv)
+        {
+            // No white frame; the column titles are drawn in the theme colors (the Windows ones stay dark grey)
+            lv.BorderStyle = BorderStyle.None;
+            lv.OwnerDraw = true;
+            lv.DrawItem += (s, e) => e.DrawDefault = true;
+            lv.DrawSubItem += (s, e) => e.DrawDefault = true;
+            lv.DrawColumnHeader += (s, e) =>
+            {
+                var p = Pal ?? Draw.P;
+                using (var b = new SolidBrush(p.Card)) e.Graphics.FillRectangle(b, e.Bounds);
+                using (var pen = new Pen(p.Border))
+                {
+                    e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                    if (e.ColumnIndex > 0) e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Top + S(4), e.Bounds.Left, e.Bounds.Bottom - S(5));
+                }
+                var r = new Rectangle(e.Bounds.X + S(6), e.Bounds.Y, e.Bounds.Width - S(8), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, HeadFont, r, p.Muted, Draw.Left);
+            };
+        }
+
         public static NumericUpDown Num(int x, int y, int min, int max, int value)
         {
             var n = C<NumericUpDown>(x, y, 55, 24);
@@ -406,6 +429,7 @@ namespace TimerApp
             btnExAdd = C<RoundButton>(100, 108, 170, 30, "");
             btnExRemove = C<RoundButton>(280, 108, 120, 30, "");
             lvExtra = C<ListView>(10, 148, 455, 300);
+            ModernList(lvExtra);
             lvExtra.View = View.Details; lvExtra.FullRowSelect = true; lvExtra.HideSelection = false; lvExtra.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             lvExtra.Columns.Add("", S(150)); lvExtra.Columns.Add("", S(80)); lvExtra.Columns.Add("", S(60)); lvExtra.Columns.Add("", S(140));
             lblExHint = C<Label>(10, 456, 455, 60, "");
@@ -443,6 +467,7 @@ namespace TimerApp
             lblSProfiles = C<Label>(10, 482, 300, 20, "");
             lblSProfiles.Font = new Font("Segoe UI", 9, FontStyle.Bold);
             lvProfiles = C<ListView>(10, 504, 455, 120);
+            ModernList(lvProfiles);
             lvProfiles.View = View.Details; lvProfiles.FullRowSelect = true; lvProfiles.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             lvProfiles.Columns.Add("", S(255)); lvProfiles.Columns.Add("", S(80)); lvProfiles.Columns.Add("", S(95));
             btnCsv = C<RoundButton>(10, 632, 180, 30, "");
