@@ -294,6 +294,7 @@ namespace TimerApp {
                 { "wakeTip", "Works only when Allow wake timers is on in the Windows power options. Not from hibernation or when the PC is off." },
                 { "warnBefore", "Warn before the end (min):" },
                 { "warnLeft", "{0} min left - {1}" },
+                { "clockChanged", "The Windows clock was changed. Timers keep their time left." },
                 { "warnTip", "0 = off. A notification shows this many minutes before the end." },
             };
             Texts["tr"] = new Dictionary<string, string> {
@@ -583,6 +584,7 @@ namespace TimerApp {
                 { "wakeTip", "Sadece Windows güç seçeneklerinde Uyandırma zamanlayıcılarına izin ver açıksa çalışır. Hazırda bekletmede veya bilgisayar kapalıyken çalışmaz." },
                 { "warnBefore", "Bitmeden önce uyar (dk):" },
                 { "warnLeft", "{0} dk kaldı - {1}" },
+                { "clockChanged", "Windows saati değiştirildi. Zamanlayıcılar kalan sürelerini koruyor." },
                 { "warnTip", "0 = kapalı. Bitişten bu kadar dakika önce bildirim çıkar." },
             };
             Texts["de"] = new Dictionary<string, string> {
@@ -872,6 +874,7 @@ namespace TimerApp {
                 { "wakeTip", "Funktioniert nur, wenn Zeitgeber zur Aktivierung zulassen in den Energieoptionen an ist. Nicht aus dem Ruhezustand oder wenn der PC aus ist." },
                 { "warnBefore", "Vor dem Ende warnen (Min):" },
                 { "warnLeft", "Noch {0} Min - {1}" },
+                { "clockChanged", "Die Windows-Uhr wurde geändert. Timer behalten ihre Restzeit." },
                 { "warnTip", "0 = aus. So viele Minuten vor dem Ende erscheint ein Hinweis." },
             };
             Texts["ru"] = new Dictionary<string, string> {
@@ -1161,6 +1164,7 @@ namespace TimerApp {
                 { "wakeTip", "Работает, только если в электропитании Windows включены таймеры пробуждения. Не работает из гибернации или при выключенном ПК." },
                 { "warnBefore", "Предупредить до конца (мин):" },
                 { "warnLeft", "Осталось {0} мин - {1}" },
+                { "clockChanged", "Часы Windows изменены. Таймеры сохраняют оставшееся время." },
                 { "warnTip", "0 = выкл. Уведомление появится за столько минут до конца." },
             };
             Texts["zh"] = new Dictionary<string, string> {
@@ -1450,6 +1454,7 @@ namespace TimerApp {
                 { "wakeTip", "仅在 Windows 电源选项中允许使用唤醒定时器时有效。休眠或关机时无效。" },
                 { "warnBefore", "结束前提醒（分钟）：" },
                 { "warnLeft", "还剩 {0} 分钟 - {1}" },
+                { "clockChanged", "Windows 时间已更改。计时器保留剩余时间。" },
                 { "warnTip", "0 = 关闭。在结束前这么多分钟显示通知。" },
             };
             Texts["es"] = new Dictionary<string, string> {
@@ -1739,6 +1744,7 @@ namespace TimerApp {
                 { "wakeTip", "Solo funciona si los temporizadores de reactivación están permitidos en las opciones de energía de Windows. No desde la hibernación ni con el PC apagado." },
                 { "warnBefore", "Avisar antes del final (min):" },
                 { "warnLeft", "Quedan {0} min - {1}" },
+                { "clockChanged", "Se cambió el reloj de Windows. Los temporizadores conservan su tiempo restante." },
                 { "warnTip", "0 = desactivado. Aparece un aviso estos minutos antes del final." },
             };
             Texts["fr"] = new Dictionary<string, string> {
@@ -2028,6 +2034,7 @@ namespace TimerApp {
                 { "wakeTip", "Ne fonctionne que si les minuteurs de réveil sont autorisés dans les options d'alimentation de Windows. Pas depuis la veille prolongée ni PC éteint." },
                 { "warnBefore", "Prévenir avant la fin (min) :" },
                 { "warnLeft", "Encore {0} min - {1}" },
+                { "clockChanged", "L'horloge de Windows a été modifiée. Les minuteurs gardent leur temps restant." },
                 { "warnTip", "0 = désactivé. Une notification s'affiche ce nombre de minutes avant la fin." },
             };
             Texts["it"] = new Dictionary<string, string> {
@@ -2317,6 +2324,7 @@ namespace TimerApp {
                 { "wakeTip", "Funziona solo se i timer di riattivazione sono consentiti nelle opzioni risparmio energia di Windows. Non dall'ibernazione né a PC spento." },
                 { "warnBefore", "Avvisa prima della fine (min):" },
                 { "warnLeft", "Mancano {0} min - {1}" },
+                { "clockChanged", "L'orologio di Windows è stato cambiato. I timer mantengono il tempo rimanente." },
                 { "warnTip", "0 = disattivato. Un avviso appare questi minuti prima della fine." },
             };
             Texts["pt"] = new Dictionary<string, string> {
@@ -2606,6 +2614,7 @@ namespace TimerApp {
                 { "wakeTip", "Só funciona se os temporizadores de ativação estiverem permitidos nas opções de energia do Windows. Não a partir da hibernação nem com o PC desligado." },
                 { "warnBefore", "Avisar antes do fim (min):" },
                 { "warnLeft", "Faltam {0} min - {1}" },
+                { "clockChanged", "O relógio do Windows foi alterado. Os temporizadores mantêm o tempo restante." },
                 { "warnTip", "0 = desligado. Um aviso aparece estes minutos antes do fim." },
             };
             Texts["ja"] = new Dictionary<string, string> {
@@ -2895,6 +2904,7 @@ namespace TimerApp {
                 { "wakeTip", "Windows の電源オプションで復帰タイマーが許可されている場合だけ動きます。休止状態や電源オフからは復帰しません。" },
                 { "warnBefore", "終了前に通知（分）:" },
                 { "warnLeft", "残り {0} 分 - {1}" },
+                { "clockChanged", "Windows の時計が変更されました。タイマーは残り時間を保ちます。" },
                 { "warnTip", "0 = オフ。終了のこの分数前に通知します。" },
             };
         }

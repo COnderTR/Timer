@@ -45,7 +45,7 @@ namespace TimerApp
         Stopwatch tickWatch = Stopwatch.StartNew();
         int TickMs = Environment.TickCount;
 
-        void ShiftTimes(TimeSpan d)
+        public void ShiftTimes(TimeSpan d)
         {
             // Moves every time that was taken from the old clock by the change, so nothing ends early or late
             Func<DateTime, DateTime> mv = t => (t == DateTime.MinValue || t == DateTime.MaxValue) ? t : t + d;

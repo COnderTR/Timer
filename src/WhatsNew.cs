@@ -12,7 +12,7 @@ namespace TimerApp {
             "- Added modern scroll bars (dark in the dark theme)\n" +
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
             "- Fixed the Start button not working after the Windows clock was changed\n" +
-            "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
+            "- Fixed timers and the stopwatch going wrong when the Windows clock is changed (a notification tells it)\n" +
             "\n" +
             "WHAT'S NEW IN 9.0\n" +
             "- Added a new Timer written in C#: it opens faster and uses less memory\n" +

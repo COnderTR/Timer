@@ -230,6 +230,8 @@ namespace TimerApp
                 ShiftTimes(TimeSpan.FromMilliseconds(jump));
                 Log.Write(State == "idle" && Extras.Count == 0 ? "DEBUG" : "WARN", "APP", "Windows clock changed, timers keep their time left",
                     new LD { { "jump_s", Math.Round(jump / 1000, 1) }, { "state", State }, { "mode", RunMode } });
+                // Tell the user once, when something is running
+                if (State != "idle" || Extras.Count > 0) ShowBalloon(T("clockChanged"));
             }
             // A long gap: the PC slept or the window was busy
             else if (wall > 3000 || mono > 3000)

@@ -311,6 +311,15 @@ namespace TimerApp
                         // Run-SelfTest.ps1 checks that this folder is gone after Timer has closed
                         MainForm.StartCleanupAfterExit(new[] { Path.Combine(d, "a.txt") }, d, false);
                         Assert(File.Exists(Path.Combine(d, "a.txt")), "nothing deleted while Timer runs"); } },
+                new Step { Name = "clock change",
+                    Do = () => {
+                        f.SetMode("COUNTDOWN"); f.SetCountdownValue(30); f.cmbCommand.Text = ""; f.StartTimer();
+                        DateTime e0 = f.EndTime;
+                        f.ShiftTimes(TimeSpan.FromHours(8));
+                        Assert(f.State == "running" && Math.Abs((f.EndTime - e0).TotalHours - 8) < 0.001, "clock change: the countdown keeps its time left");
+                        f.StopTimer();
+                        f.ShiftTimes(TimeSpan.FromHours(-8));
+                        Assert(f.State == "idle", "clock change back: nothing breaks"); } },
                 new Step { Name = "memory", Do = () => f.TrimMemory("self-test") },
             };
             index = -1;
