@@ -9,6 +9,7 @@ namespace TimerApp {
             "- Added a title bar in the color of the page bar (Windows 11)\n" +
             "- Added round corners to the mini timer (Windows 11)\n" +
             "- Added the Timer website: condertr.github.io/Timer\n" +
+            "- Added modern scroll bars (dark in the dark theme)\n" +
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
             "\n" +
             "WHAT'S NEW IN 9.0\n" +

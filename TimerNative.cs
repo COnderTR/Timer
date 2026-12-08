@@ -46,6 +46,24 @@ namespace TimerApp {
             int b = border.R | (border.G << 8) | (border.B << 16);
             try { DwmSetWindowAttribute(hwnd, 35, ref c, 4); DwmSetWindowAttribute(hwnd, 36, ref t, 4); DwmSetWindowAttribute(hwnd, 34, ref b, 4); } catch { }
         }
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+        [DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
+        // Modern scroll bars (thin and round on Windows 11), dark in the dark theme (Windows 10 1809+)
+        public static void ModernScroll(IntPtr hwnd, bool dark, bool list) {
+            try {
+                SetWindowTheme(hwnd, dark ? (list ? "DarkMode_ItemsView" : "DarkMode_Explorer") : (list ? "ItemsView" : "Explorer"), null);
+                if (list) {
+                    IntPtr header = SendMessage(hwnd, 0x101F, IntPtr.Zero, IntPtr.Zero);   // LVM_GETHEADER
+                    if (header != IntPtr.Zero) SetWindowTheme(header, dark ? "DarkMode_ItemsView" : "ItemsView", null);
+                }
+            } catch { }
+        }
+        // Drop-down lists of combo boxes: dark list and scroll bar in the dark theme
+        public static void ModernCombo(IntPtr hwnd, bool dark) {
+            try { SetWindowTheme(hwnd, dark ? "DarkMode_CFD" : "CFD", null); } catch { }
+        }
         // Windows 11: round corners also for windows without a frame (the mini timer)
         public static void RoundCorners(IntPtr hwnd) {
             int v = 2;
