@@ -4,7 +4,7 @@ A small timer program for Windows. I first wrote it as a batch script when I was
 Since version 2.3 it has been improved with Claude. Versions 3.0 to 8.1 were a PowerShell window;
 since 9.0 Timer is a C# program (Windows Forms).
 
-**Current version: 9.0**
+**Current version: 9.1** · Website: https://condertr.github.io/Timer/
 
 ## Download
 
