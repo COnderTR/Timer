@@ -33,7 +33,7 @@ namespace TimerApp
             try { Native.SetProcessDPIAware(); } catch { }
             try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) MainForm.DpiScale = g.DpiX / 96f; } catch { }
             Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
+            // (no SetCompatibleTextRenderingDefault(false): the texts are drawn like in 8.x, which were a little narrower)
 
             MainForm.ExePath = Application.ExecutablePath;
             MainForm.Root = Path.GetDirectoryName(MainForm.ExePath);
