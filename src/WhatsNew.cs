@@ -11,6 +11,8 @@ namespace TimerApp {
             "- Added the Timer website: condertr.github.io/Timer\n" +
             "- Added modern scroll bars (dark in the dark theme)\n" +
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
+            "- Fixed the Start button not working after the Windows clock was changed\n" +
+            "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
             "\n" +
             "WHAT'S NEW IN 9.0\n" +
             "- Added a new Timer written in C#: it opens faster and uses less memory\n" +

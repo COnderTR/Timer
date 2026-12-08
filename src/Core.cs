@@ -212,8 +212,10 @@ namespace TimerApp
             DateTime d;
             if (!DateTime.TryParseExact(date, fmt, Inv, DateTimeStyles.None, out d)) return null;
             int sec = 0;
-            var s = Regex.Match(text, "(\\d+)\\s*$");
+            var s = Regex.Match(text, "(-?\\d+)\\s*$");
             if (s.Success) int.TryParse(s.Groups[1].Value, NumberStyles.Integer, Inv, out sec);
+            // A negative time comes from a clock change in 9.1 and before: not a real result
+            if (sec < 0) return null;
             if (kind == "POMO" && !Regex.IsMatch(text, "^POMO\\s+WORK")) return null;
             string prof = "";
             var p = ProfRe.Match(line);

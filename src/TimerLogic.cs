@@ -43,6 +43,25 @@ namespace TimerApp
         OrderedDict lastSaved;
         Point? drag;
         Stopwatch tickWatch = Stopwatch.StartNew();
+        int TickMs = Environment.TickCount;
+
+        void ShiftTimes(TimeSpan d)
+        {
+            // Moves every time that was taken from the old clock by the change, so nothing ends early or late
+            Func<DateTime, DateTime> mv = t => (t == DateTime.MinValue || t == DateTime.MaxValue) ? t : t + d;
+            if (State != "idle")
+            {
+                if (RunMode != "CLOCK") EndTime = mv(EndTime);
+                PhaseStart = mv(PhaseStart); SwStart = mv(SwStart); ProcSince = mv(ProcSince); ProcCheck = mv(ProcCheck);
+                NetQuietSince = mv(NetQuietSince); NetLastTime = mv(NetLastTime);
+                if (State == "running" && EndArmed) ResetEndTimer();
+            }
+            foreach (var x in Extras) x.End = mv(x.End);
+            EndedAt = mv(EndedAt);
+            LogViewAt = mv(LogViewAt);
+            if (Extras.Count > 0) RequestSave();
+            UpdateWakeTimer();
+        }
         public IDictionary<string, object> Saved;   // timer.json as it was read at the start
 
         // ============================================================

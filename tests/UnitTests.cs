@@ -56,6 +56,7 @@ static class UnitTests
         Eq(Core.GetStatEntry("[2026-12-07 10:00:00.000] INFO  #b08e TIMER    PSTART notepad 12 | run=2 waited_s=12.3").Kind, "PSTART", "program start line");
         Eq(Core.GetStatEntry("[06.12.2026 20:25:34] CANCEL (window closed)").Kind, "CANCEL", "old cancel line");
         Eq(Core.GetStatEntry("[06.12.2026 18:53:54] POMODORO start: 1/1/1 min, rounds: 4"), null, "pomodoro start is not a result");
+        Eq(Core.GetStatEntry("[2026-12-09 02:23:04.925] INFO  #1f7f TIMER    SWATCH -35873 | run=1 elapsed_s=-35873.05"), null, "negative stopwatch time (clock change) is not a result");
         Eq(Core.GetStatEntry("[2026-12-07 00:00:56.358] INFO  #b08e TIMER    PHASE  BREAK END 60 | run=11"), null, "break end is not a result");
         Eq(Core.GetStatEntry("[2026-12-07 00:00:56.358] DEBUG #b08e TIMER    DONE   COUNTDOWN 5"), null, "DEBUG lines are not results");
         Eq(Core.GetStatEntry("[2026-12-07 00:00:56.358] INFO  #b08e CMD      DONE   COUNTDOWN 5"), null, "other areas are not results");

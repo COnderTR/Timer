@@ -39,7 +39,8 @@ namespace TimerApp
             btnStart.Click += (s, e) =>
             {
                 // Enter or Space pressed just as a timer ended would start it again at once
-                if ((DateTime.Now - EndedAt).TotalMilliseconds < 1000) { Log.Write("DEBUG", "TIMER", "Start ignored: a timer ended less than a second ago"); return; }
+                double ago = (DateTime.Now - EndedAt).TotalMilliseconds;
+                if (ago >= 0 && ago < 1000) { Log.Write("DEBUG", "TIMER", "Start ignored: a timer ended less than a second ago"); return; }
                 StartTimer();
             };
             btnAddMin.Click += (s, e) => AddTimerTime(60);
@@ -217,14 +218,26 @@ namespace TimerApp
             double wall = (now - TickLast).TotalMilliseconds;
             double mono = tickWatch.Elapsed.TotalMilliseconds;
             tickWatch.Restart();
+            // Real time that passed, sleep included (Windows tick count; the wall clock can be changed by hand)
+            int tickNow = Environment.TickCount;
+            double real = unchecked(tickNow - TickMs);
+            TickMs = tickNow;
             TickLast = now;
-            // A long gap: the PC slept, the window was busy, or the clock was changed
-            if (wall > 3000 || mono > 3000)
+            double jump = wall - real;
+            if (Math.Abs(jump) > 2000)
+            {
+                // The Windows clock was changed: timers keep their real time left (At a time follows the new clock)
+                ShiftTimes(TimeSpan.FromMilliseconds(jump));
+                Log.Write(State == "idle" && Extras.Count == 0 ? "DEBUG" : "WARN", "APP", "Windows clock changed, timers keep their time left",
+                    new LD { { "jump_s", Math.Round(jump / 1000, 1) }, { "state", State }, { "mode", RunMode } });
+            }
+            // A long gap: the PC slept or the window was busy
+            else if (wall > 3000 || mono > 3000)
             {
                 // Nothing running: only a detail (the window was busy or Windows slowed it down in the background)
                 string lvl = State == "idle" && Extras.Count == 0 ? "DEBUG" : "WARN";
-                Log.Write(lvl, "APP", "Long pause between ticks (sleep, freeze or clock change)", new LD {
-                    { "wall_ms", (int)wall }, { "monotonic_ms", (int)mono }, { "clock_jump_ms", (int)(wall - mono) }, { "state", State }, { "mode", RunMode } });
+                Log.Write(lvl, "APP", "Long pause between ticks (sleep or freeze)", new LD {
+                    { "wall_ms", (int)Math.Min(wall, int.MaxValue) }, { "real_ms", (int)real }, { "monotonic_ms", (int)mono }, { "state", State }, { "mode", RunMode } });
             }
             UpdateDisplay();
             TickCount++;
@@ -335,6 +348,7 @@ namespace TimerApp
             SetTheme();
             lblTime.ForeColor = Pal.Accent;
             TickLast = DateTime.Now;
+            TickMs = Environment.TickCount;
             LogViewAt = DateTime.Now;
             Boot["settings_ms"] = BootWatch.ElapsedMilliseconds;
         }
