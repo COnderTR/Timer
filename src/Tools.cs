@@ -1,0 +1,774 @@
+// ============================================================
+//  Timer by CanOnder - Tools, Log tab, updates, install,
+//  start with Windows, shortcuts, command line, export/import
+// ============================================================
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace TimerApp
+{
+    partial class MainForm
+    {
+        // Old batch files are read in the OEM code page, like cmd does
+        public static readonly Encoding Oem = GetOem();
+        static Encoding GetOem()
+        {
+            try { return Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage); } catch { return Encoding.Default; }
+        }
+
+        // ============================================================
+        //  Tools
+        // ============================================================
+        public void StopScheduledShutdown()
+        {
+            int code = -1;
+            try
+            {
+                var p = Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false });
+                p.WaitForExit();
+                code = p.ExitCode;
+            }
+            catch (Exception e) { Log.Write("WARN", "TOOLS", "shutdown /a could not run", Log.Error(e)); }
+            Log.Write("INFO", "TOOLS", "shutdown /a run", new LD { { "exit_code", code }, { "cancelled", code == 0 } });
+            if (code == 0)
+            {
+                Log.Write("INFO", "TOOLS", "SHUTDOWN cancelled");
+                ShowInfo(T("shutCancelled"));
+            }
+            else ShowInfo(T("noShutdown"));
+        }
+
+        public static void ImportRecentLog()
+        {
+            // The Log tab shows the last lines of the log file, then every new line
+            Log.Recent.Clear();
+            if (!File.Exists(Log.File)) return;
+            try
+            {
+                var all = ReadLinesShared(Log.File);
+                for (int i = Math.Max(0, all.Count - 2000); i < all.Count; i++) Log.Recent.Add(all[i]);
+            }
+            catch { }
+        }
+
+        public void UpdateLogView()
+        {
+            Log.Dirty = false;
+            LogViewAt = DateTime.Now;
+            int filter = Math.Max(0, cmbLogFilter.SelectedIndex);
+            var outl = new List<string>();
+            for (int i = Log.Recent.Count - 1; i >= 0 && outl.Count < 1500; i--)
+            {
+                string l = Log.Recent[i];
+                if (Core.TestLogFilter(l, filter)) outl.Add(l);
+            }
+            txtLog.Text = string.Join("\r\n", outl);
+            if (File.Exists(Log.File)) lblLogInfo.Text = TF("logInfo", new FileInfo(Log.File).Length);
+            else lblLogInfo.Text = T("logEmpty");
+        }
+
+        public void ClearTimerLog()
+        {
+            var files = Log.Files();
+            if (File.Exists(Log.HistoryFile)) files.Add(Log.HistoryFile);
+            if (files.Count == 0) return;
+            if (!AskYesNo(T("clearLogQ"), MessageBoxIcon.Warning)) return;
+            foreach (string f in files) { try { File.Delete(f); } catch { } }
+            Log.Recent.Clear();
+            Log.Write("INFO", "LOG", "Log cleared by the user", new LD { { "files", files.Count } });
+            UpdateLogView();
+        }
+
+        public static void StartScript(string cmdFile, List<string> lines)
+        {
+            File.WriteAllLines(cmdFile, lines, Oem);
+            Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + cmdFile + "\"") { WindowStyle = ProcessWindowStyle.Hidden, CreateNoWindow = true, UseShellExecute = false });
+        }
+
+        public static void StartCleanupAfterExit(IList<string> paths, string folder, bool wholeFolder)
+        {
+            // Timer.exe (and its folder) are in use while Timer runs. A small script waits until
+            // this Timer has really closed (also while a message box is still open), then deletes them.
+            int pid = Process.GetCurrentProcess().Id;
+            string cmdFile = Path.Combine(Path.GetTempPath(), "timer_cleanup_" + pid + ".cmd");
+            var lines = Core.WaitLines(pid, 900);
+            foreach (string f in paths) lines.Add(string.Format("del /f /q \"{0}\" >nul 2>&1", f));
+            if (!string.IsNullOrEmpty(folder))
+                // Without /s, rd removes the folder only when it is empty (other files stay)
+                lines.Add(wholeFolder ? string.Format("rd /s /q \"{0}\" >nul 2>&1", folder) : string.Format("rd \"{0}\" >nul 2>&1", folder));
+            lines.Add("del \"%~f0\"");
+            StartScript(cmdFile, lines);
+            Log.Write("INFO", "TOOLS", "Clean-up after closing prepared", new LD { { "script", cmdFile }, { "files", paths.Count }, { "folder", folder }, { "whole_folder", wholeFolder } });
+        }
+
+        public void RemoveTimer()
+        {
+            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            if (!AskYesNo(TF("deleteQ", Root), MessageBoxIcon.Warning)) return;
+            Log.Write("INFO", "TOOLS", "Deleting Timer and its files", new LD { { "folder", Root }, { "installed", IsInstalled() } });
+            var paths = new[] { "Timer.exe", "Timer.ps1", "Timer.bat", "timer.ico", "timer.json", "timer.json.bak", "profiles.json",
+                "timer.log", "timer.log.1", "timer.log.2", "timer.log.3", "timer.history.log", "Timer.exe.old" }.Select(f => Path.Combine(Root, f)).ToList();
+            paths.Insert(0, ExePath);
+            StartCleanupAfterExit(paths, Root, false);
+            Log.NoLog = true;
+            tray.Visible = false;
+            foreach (string f in paths) { try { if (File.Exists(f)) File.Delete(f); } catch { } }
+            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk")); } catch { }
+            if (IsInstalled()) RemoveInstallInfo();
+            SetStartup(false);
+            if (!TestMode) MessageBox.Show(T("deleted"), "Timer");
+            Deleted = true;
+            ExitReason = "Timer deleted";
+            Close();
+        }
+
+        // ============================================================
+        //  Work in the background (downloads), so the window never freezes
+        // ============================================================
+        public void RunBackground(Func<object> work, Action<object, string, long> done)
+        {
+            // done runs on the window thread with (result, errorText, milliseconds)
+            var watch = Stopwatch.StartNew();
+            var t = new Thread(() =>
+            {
+                object result = null; string err = null;
+                try { result = work(); } catch (Exception e) { err = e.InnerException != null ? e.InnerException.Message : e.Message; }
+                try { BeginInvoke(new Action(() => done(result, err, watch.ElapsedMilliseconds))); } catch { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        public static object Web(string url, string outFile, int timeoutMs)
+        {
+            // Downloads text or a file with a short timeout
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "Timer-by-CNDER";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            byte[] bytes;
+            using (var resp = req.GetResponse())
+            using (var stream = resp.GetResponseStream())
+            using (var ms = new MemoryStream())
+            {
+                stream.CopyTo(ms);
+                bytes = ms.ToArray();
+            }
+            if (!string.IsNullOrEmpty(outFile)) { File.WriteAllBytes(outFile, bytes); return outFile; }
+            return Encoding.UTF8.GetString(bytes);
+        }
+
+        public static string FileSha256(string path)
+        {
+            using (var sha = SHA256.Create())
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+        }
+
+        // ============================================================
+        //  Updates from the GitHub releases
+        // ============================================================
+        static string TagOf(IDictionary<string, object> rel) { return Json.Str(rel, "tag_name").TrimStart('v', 'V'); }
+
+        static System.Version ToVersion(string s)
+        {
+            System.Version v;
+            return System.Version.TryParse(s, out v) ? v : null;
+        }
+
+        public void CheckUpdate(bool manual)
+        {
+            // Asks GitHub for the newest release in the background and offers to install it
+            if (UpdateBusy) { Log.Write("DEBUG", "UPDATE", "Check skipped: one is already running"); return; }
+            UpdateBusy = true;
+            if (manual) btnUpdate.Enabled = false;
+            string url = "https://api.github.com/repos/" + Repo + "/releases/latest";
+            Log.Write("INFO", "UPDATE", "Checking for updates", new LD { { "manual", manual }, { "url", url }, { "current", Version }, { "timeout_ms", 8000 } });
+            RunBackground(() => Web(url, null, 8000), (res, err, ms) =>
+            {
+                UpdateBusy = false;
+                btnUpdate.Enabled = true;
+                string json = res as string;
+                if (err != null || string.IsNullOrEmpty(json))
+                {
+                    Log.Write("WARN", "UPDATE", "Update check failed", new LD { { "error", err }, { "ms", ms } });
+                    if (manual) ShowInfo(TF("updFailed", err));
+                    return;
+                }
+                IDictionary<string, object> rel;
+                try { rel = (IDictionary<string, object>)Json.Parse(json); }
+                catch (Exception e)
+                {
+                    Log.Write("WARN", "UPDATE", "GitHub answer could not be read", new LD { { "error", e.Message }, { "bytes", json.Length } });
+                    if (manual) ShowInfo(TF("updFailed", e.Message));
+                    return;
+                }
+                string tag = TagOf(rel);
+                var assets = Json.List(rel, "assets").Cast<IDictionary<string, object>>().Select(a => Json.Str(a, "name") + "(" + Json.Str(a, "size") + ")").ToList();
+                Log.Write("INFO", "UPDATE", "Newest release found", new LD { { "tag", Json.Str(rel, "tag_name") }, { "published", Json.Str(rel, "published_at") }, { "assets", assets }, { "ms", ms } });
+                System.Version newVer = ToVersion(tag), cur = ToVersion(Version);
+                if (newVer == null) { Log.Write("WARN", "UPDATE", "Release tag is not a version", new LD { { "tag", tag } }); return; }
+                if (!manual && SkipVersion != "" && tag == SkipVersion)
+                {
+                    Log.Write("INFO", "UPDATE", "Version skipped (it did not start before, or you went back from it)", new LD { { "tag", tag } }); return;
+                }
+                // Same version number, but the file on GitHub may be newer (a fixed build of this version)
+                bool same = newVer == cur && IsNewBuild(rel);
+                if (newVer < cur || (newVer == cur && !same))
+                {
+                    Log.Write("INFO", "UPDATE", "Timer is up to date", new LD { { "current", Version }, { "newest", tag } });
+                    if (manual) ShowInfo(TF("updLatest", Version));
+                    return;
+                }
+                if (State != "idle")
+                {
+                    Log.Write("INFO", "UPDATE", "Update found, but a timer is running", new LD { { "newest", tag }, { "state", State } });
+                    if (manual) ShowInfo(T("stopFirst"));
+                    return;
+                }
+                // Everything new since this version: the notes of all releases in between
+                RunBackground(() => Web("https://api.github.com/repos/" + Repo + "/releases?per_page=100", null, 8000), (list, err2, ms2) =>
+                {
+                    string notes = same ? Json.Str(rel, "body").Replace("\r", "").Trim().Replace("\n", "\r\n")
+                                        : Core.GetReleaseNotes(list as string, Version, tag, Json.Str(rel, "body"));
+                    bool yes = TestMode || Dialogs.TextDialog(this, "Timer", TF("updHead", tag, Version), notes, true);
+                    Log.Write("INFO", "UPDATE", "Update offered", new LD { { "newest", tag }, { "same_version_new_build", same }, { "list_error", err2 }, { "notes_chars", notes.Length }, { "accepted", yes } });
+                    if (!yes || TestMode) return;
+                    InstallUpdate(rel, tag);
+                });
+            });
+        }
+
+        bool IsNewBuild(IDictionary<string, object> rel)
+        {
+            // True when the release file for this version is not the same as the file running now
+            foreach (IDictionary<string, object> a in Json.List(rel, "assets"))
+            {
+                var m = Regex.Match(Json.Str(a, "digest"), "^sha256:([0-9a-fA-F]{64})$");
+                if (Json.Str(a, "name") != "Timer.exe" || !m.Success) continue;
+                string remote = m.Groups[1].Value.ToLowerInvariant();
+                try
+                {
+                    string local = FileSha256(ExePath);
+                    Log.Write("DEBUG", "UPDATE", "Same version: comparing files", new LD { { "file", ExePath }, { "local_sha256", local }, { "release_sha256", remote } });
+                    return local != remote;
+                }
+                catch (Exception e) { Log.Write("WARN", "UPDATE", "Own file could not be read", Log.Error(e)); return false; }
+            }
+            return false;
+        }
+
+        public void InstallUpdate(IDictionary<string, object> rel, string tag)
+        {
+            IDictionary<string, object> asset = null;
+            foreach (IDictionary<string, object> a in Json.List(rel, "assets")) if (Json.Str(a, "name") == "Timer.exe") asset = a;
+            // The file must be on the release, with GitHub's SHA-256 digest to check it
+            Match m = asset == null ? Match.Empty : Regex.Match(Json.Str(asset, "digest"), "^sha256:([0-9a-fA-F]{64})$");
+            if (asset == null || !m.Success)
+            {
+                Log.Write("ERROR", "UPDATE", "Release has no usable file", new LD { { "wanted", "Timer.exe" }, { "found", asset != null }, { "digest", asset == null ? "" : Json.Str(asset, "digest") } });
+                ShowInfo(T("updNoFile")); return;
+            }
+            string expected = m.Groups[1].Value.ToLowerInvariant();
+            string target = ExePath;
+            string nw = target + ".new";
+            string url = Json.Str(asset, "browser_download_url");
+            Log.Write("INFO", "UPDATE", "Downloading", new LD { { "tag", tag }, { "file", "Timer.exe" }, { "bytes", Json.Get(asset, "size") }, { "url", url }, { "to", nw }, { "sha256", expected }, { "timeout_ms", 30000 } });
+            lblStatus.Text = TF("updDownloading", tag);
+            Cursor = Cursors.WaitCursor;
+            btnUpdate.Enabled = false;
+            RunBackground(() => Web(url, nw, 30000), (file, err, ms) =>
+            {
+                Cursor = Cursors.Default;
+                btnUpdate.Enabled = true;
+                try
+                {
+                    if (err != null) throw new Exception(err);
+                    // A broken or half-downloaded file is never used
+                    string actual = FileSha256(nw);
+                    Log.Write("INFO", "UPDATE", "Download finished", new LD { { "bytes", new FileInfo(nw).Length }, { "ms", ms }, { "sha256", actual }, { "matches", actual == expected } });
+                    if (actual != expected) throw new Exception(T("updBadHash"));
+                    // Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
+                    string cmdFile = Path.Combine(Path.GetTempPath(), "timer_update.cmd");
+                    StartScript(cmdFile, Core.UpdateScriptLines(target, nw, tag, Process.GetCurrentProcess().Id));
+                    Log.Write("INFO", "UPDATE", "Swap script started; Timer.exe is replaced after Timer closes", new LD { { "script", cmdFile }, { "target", target } });
+                }
+                catch (Exception e)
+                {
+                    Log.Write("ERROR", "UPDATE", "Update failed", Log.Error(e));
+                    try { File.Delete(nw); } catch { }
+                    lblStatus.Text = T("ready");
+                    ShowInfo(TF("updFailed", e.Message));
+                    return;
+                }
+                Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", true } });
+                SaveSettings();
+                ExitReason = "update to " + tag;
+                Deleted = true;   // close without questions
+                Close();
+            });
+        }
+
+        public void UndoUpdate()
+        {
+            string old = ExePath + ".old";
+            if (!File.Exists(old)) { ShowInfo(T("noOld")); return; }
+            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            if (!AskYesNo(TF("undoQ", Version))) return;
+            // The version that is left is not offered again by itself
+            SkipVersion = Version;
+            SaveSettings();
+            Log.Write("INFO", "UPDATE", "Going back to the previous version", new LD { { "from", Version }, { "file", old } });
+            int pid = Process.GetCurrentProcess().Id;
+            var lines = Core.WaitLines(pid, 120);
+            lines.Add(string.Format("move /y \"{0}\" \"{1}\" >nul 2>&1", old, ExePath));
+            lines.Add(string.Format("start \"\" \"{0}\"", ExePath));
+            lines.Add("del \"%~f0\"");
+            StartScript(Path.Combine(Path.GetTempPath(), "timer_undo_" + pid + ".cmd"), lines);
+            ExitReason = "went back to the previous version";
+            Deleted = true;
+            Close();
+        }
+
+        public void ShowVersions()
+        {
+            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            btnVersions.Enabled = false;
+            Log.Write("INFO", "UPDATE", "Loading the list of versions");
+            RunBackground(() => Web("https://api.github.com/repos/" + Repo + "/releases?per_page=50", null, 10000), (res, err, ms) =>
+            {
+                btnVersions.Enabled = true;
+                string json = res as string;
+                if (err != null || string.IsNullOrEmpty(json)) { Log.Write("WARN", "UPDATE", "List of versions failed", new LD { { "error", err } }); ShowInfo(TF("updFailed", err)); return; }
+                var rels = new List<IDictionary<string, object>>();
+                try
+                {
+                    foreach (object o in (IList)Json.Parse(json))
+                    {
+                        var r = o as IDictionary<string, object>;
+                        if (r != null && Json.Str(r, "tag_name") != "" && !Json.Bool(r, "draft")) rels.Add(r);
+                    }
+                }
+                catch (Exception e) { Log.Write("WARN", "UPDATE", "List of versions could not be read", Log.Error(e)); }
+                if (rels.Count == 0) return;
+                int pick = Dialogs.PickVersion(this, rels);
+                if (pick < 0) return;
+                var rel = rels[pick];
+                string tag = TagOf(rel);
+                Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version } });
+                InstallUpdate(rel, tag);
+            });
+        }
+
+        // ============================================================
+        //  Setup, install from Settings, uninstall from Windows apps
+        // ============================================================
+        public static bool IsInstalled()
+        {
+            string here = Path.GetDirectoryName(ExePath).TrimEnd('\\');
+            return string.Equals(here, InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void NewShortcut(string path, string target)
+        {
+            // WScript.Shell through late binding (no extra reference needed)
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object sh = Activator.CreateInstance(t);
+            try
+            {
+                object lnk = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { path });
+                Type lt = lnk.GetType();
+                Action<string, object> set = (n, v) => lt.InvokeMember(n, System.Reflection.BindingFlags.SetProperty, null, lnk, new[] { v });
+                set("TargetPath", target);
+                set("WorkingDirectory", Path.GetDirectoryName(target));
+                set("IconLocation", target + ",0");
+                set("Description", "Timer by CanOnder");
+                lt.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, lnk, null);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(sh); }
+        }
+
+        public static void SetUninstallInfo(string exe)
+        {
+            // Shows Timer in Windows "Apps", where it can be uninstalled (no admin rights needed)
+            int size = 0;
+            try { size = (int)(new FileInfo(exe).Length / 1024); } catch { }
+            using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
+            {
+                k.SetValue("DisplayName", "Timer by CanOnder");
+                k.SetValue("DisplayVersion", Version);
+                k.SetValue("Publisher", "Can Onder");
+                k.SetValue("DisplayIcon", exe + ",0");
+                k.SetValue("InstallLocation", Path.GetDirectoryName(exe));
+                k.SetValue("UninstallString", "\"" + exe + "\" /uninstall");
+                k.SetValue("URLInfoAbout", "https://github.com/" + Repo);
+                k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                k.SetValue("EstimatedSize", size, RegistryValueKind.DWord);
+            }
+        }
+
+        public static List<Process> OtherTimers(string exe)
+        {
+            // Other running Timer windows started from this exe (not this one)
+            int me = Process.GetCurrentProcess().Id;
+            var list = new List<Process>();
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+            {
+                try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) list.Add(p); } catch { }
+            }
+            return list;
+        }
+
+        public static string InstallTimer(bool desktop, Func<string, string> t)
+        {
+            // Copies Timer.exe to the user's programs folder and adds shortcuts. Returns the new exe path.
+            Directory.CreateDirectory(InstallDir);
+            string dst = Path.Combine(InstallDir, "Timer.exe");
+            Log.Write("INFO", "INSTALL", "Installing", new LD { { "from", ExePath }, { "to", dst }, { "desktop_shortcut", desktop } });
+            bool other = !string.Equals(ExePath, dst, StringComparison.OrdinalIgnoreCase);
+            if (other)
+            {
+                var others = OtherTimers(dst);
+                if (others.Count > 0)
+                {
+                    Log.Write("WARN", "INSTALL", "Installed Timer is open, install stopped", new LD { { "pids", others.Select(p => p.Id).ToList() } });
+                    throw new Exception(t("closeTimerFirst"));
+                }
+                File.Copy(ExePath, dst, true);
+                Log.Write("DEBUG", "INSTALL", "Timer.exe copied");
+            }
+            // Bring settings, profiles and log along, if the new folder has none yet
+            foreach (string f in new[] { "timer.json", "profiles.json", "timer.log", "timer.log.1", "timer.log.2", "timer.log.3", "timer.history.log" })
+            {
+                string from = Path.Combine(Root, f), to = Path.Combine(InstallDir, f);
+                if (File.Exists(from) && !File.Exists(to) && !string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Copy(from, to);
+                    Log.Write("DEBUG", "INSTALL", "Data file copied", new LD { { "file", f } });
+                }
+            }
+            string startLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Timer.lnk");
+            NewShortcut(startLnk, dst);
+            if (desktop) NewShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk"), dst);
+            SetUninstallInfo(dst);
+            // "Start with Windows" moves to the installed copy
+            if (IsStartup()) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue("CanOnderTimer", "\"" + dst + "\" /tray"); } catch { } }
+            Log.Write("INFO", "INSTALL", "Installed", new LD { { "exe", dst }, { "start_menu", startLnk }, { "desktop_shortcut", desktop }, { "uninstall_key", @"HKCU:\" + UninstallKey } });
+            return dst;
+        }
+
+        public static void RemoveInstallInfo()
+        {
+            foreach (string p in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Timer.lnk"),
+                                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk") })
+            { try { File.Delete(p); } catch { } }
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
+        }
+
+        public void InstallFromSettings()
+        {
+            if (IsInstalled()) return;
+            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            if (!AskYesNo(TF("setupText", Version, InstallDir))) return;
+            try
+            {
+                SaveSettings();
+                string exe = InstallTimer(true, T);
+                StartExe(exe);
+                ExitReason = "installed, continuing in the installed copy";
+                Deleted = true;   // close this copy without questions; the installed one is open now
+                Close();
+            }
+            catch (Exception e)
+            {
+                Log.Write("ERROR", "INSTALL", "Install from Settings failed", Log.Error(e));
+                ShowInfo(TF("setupFailed", e.Message));
+            }
+        }
+
+        public static void StartExe(string exe)
+        {
+            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true });
+        }
+
+        public void UpdateInstallRow()
+        {
+            if (IsInstalled())
+            {
+                btnInstall.Enabled = false;
+                btnInstall.Text = T("installed");
+                ToolHelp[4].Text = TF("installedHelp", InstallDir);
+            }
+            else
+            {
+                btnInstall.Enabled = true;
+                btnInstall.Text = T("install");
+                ToolHelp[4].Text = T("installHelp");
+            }
+        }
+
+        // ============================================================
+        //  Start with Windows, keyboard shortcuts, command line
+        // ============================================================
+        public static bool IsStartup()
+        {
+            try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("CanOnderTimer") != null; } catch { return false; }
+        }
+
+        public static void SetStartup(bool on)
+        {
+            try
+            {
+                if (on)
+                {
+                    string cmd = "\"" + ExePath + "\" /tray";
+                    using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue("CanOnderTimer", cmd);
+                    Log.Write("INFO", "APP", "Starts with Windows", new LD { { "command", cmd } });
+                }
+                else if (IsStartup())
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) k.DeleteValue("CanOnderTimer", false);
+                    Log.Write("INFO", "APP", "Does not start with Windows any more");
+                }
+            }
+            catch (Exception e) { Log.Write("ERROR", "APP", "Start with Windows could not be changed", Log.Error(e)); }
+        }
+
+        public void CheckHotkeys()
+        {
+            // Called by the ticker: Ctrl+Alt+F9 open, Ctrl+Alt+F10 pause, Ctrl+Alt+F11 mini (each press once)
+            if (!chkHotkeys.Checked) return;
+            int k = 0;
+            try { k = Native.HotkeyDown(); } catch { return; }
+            if (k == HotkeyLast) return;
+            HotkeyLast = k;
+            if (k == 0) return;
+            Log.Write("INFO", "UI", "Keyboard shortcut", new LD { { "key", new[] { "", "Ctrl+Alt+F9", "Ctrl+Alt+F10", "Ctrl+Alt+F11" }[k] } });
+            switch (k)
+            {
+                case 1: ShowMainWindow(); break;
+                case 2: if (State != "idle") SwitchPause(); break;
+                case 3: if (mini.Visible) ShowMainWindow(); else ShowMini(true); break;
+            }
+        }
+
+        public void UseTimerArgs(TimerArgs r)
+        {
+            if (r.Errors.Count > 0) Log.Write("WARN", "APP", "Command line not understood", new LD { { "parts", r.Errors } });
+            if (r.Profile != "")
+            {
+                var p = FindProfile(r.Profile);
+                if (p != null)
+                {
+                    UpdateProfileList(PName(p));
+                    UseProfile(p);
+                    if (r.Mode == "") r.Mode = Json.Str(p, "mode");
+                }
+                else Log.Write("WARN", "APP", "Profile from the command line not found", new LD { { "name", r.Profile } });
+            }
+            if (r.Mode == "COUNTDOWN" && r.Seconds > 0) SetCountdownValue(r.Seconds);
+            if (r.Mode == "CLOCK") SetClockValue(r.Clock);
+            if (r.Command != null) cmbCommand.Text = r.Command;
+            if (r.Mode != "" && (r.Mode != "COUNTDOWN" || GetCountdownSeconds() > 0))
+            {
+                SetMode(r.Mode);
+                Log.Write("INFO", "APP", "Started from the command line", new LD { { "mode", r.Mode }, { "seconds", r.Seconds }, { "clock", r.Clock }, { "profile", r.Profile } });
+                StartTimer();
+            }
+            if (r.Mini) ShowMini();
+            else if (r.Tray) { Hide(); Log.Write("INFO", "UI", "Started in the tray"); }
+        }
+
+        // ============================================================
+        //  Report a problem, export / import settings
+        // ============================================================
+        public string NewProblemReport(bool quiet = false)
+        {
+            // One zip on the desktop: logs, settings, profiles and the computer information of this start
+            string zip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer-report-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".zip");
+            string tmp = Path.Combine(Path.GetTempPath(), "timer-report-" + Process.GetCurrentProcess().Id);
+            try
+            {
+                if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+                Directory.CreateDirectory(tmp);
+                var files = Log.Files();
+                foreach (string f in new[] { Log.HistoryFile, SettingsFile, ProfileFile }) if (File.Exists(f)) files.Add(f);
+                foreach (string f in files)
+                {
+                    // (the log is open: read it shared)
+                    File.WriteAllLines(Path.Combine(tmp, Path.GetFileName(f)), ReadLinesShared(f), new UTF8Encoding(false));
+                }
+                var info = Log.Recent.Where(l => l.Contains(" #" + Log.SessionId + " ") && Regex.IsMatch(l, " (APP|ENV) ")).Take(12).ToList();
+                File.WriteAllLines(Path.Combine(tmp, "computer.txt"), info, Encoding.UTF8);
+                ZipFile.CreateFromDirectory(tmp, zip);
+                Directory.Delete(tmp, true);
+                Log.Write("INFO", "TOOLS", "Problem report made", new LD { { "file", zip }, { "files", files.Count } });
+                if (quiet) return zip;
+                ShowInfo(TF("reportDone", zip));
+                Process.Start("explorer.exe", "/select,\"" + zip + "\"");
+            }
+            catch (Exception e)
+            {
+                Log.Write("ERROR", "TOOLS", "Problem report could not be made", Log.Error(e));
+                ShowInfo(e.Message);
+            }
+            return zip;
+        }
+
+        public void ExportTimerSettings(string path = null)
+        {
+            if (path == null)
+            {
+                using (var dlg = new SaveFileDialog { Filter = "Timer (*.json)|*.json", FileName = "Timer-settings-" + DateTime.Now.ToString("yyyy-MM-dd") + ".json" })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    path = dlg.FileName;
+                }
+            }
+            try
+            {
+                var o = new OrderedDict { { "app", "Timer by CanOnder" }, { "version", Version }, { "exported", DateTime.Now.ToString("s", Core.Inv) },
+                    { "settings", GetSettingsObject() }, { "profiles", Profiles.Cast<object>().ToList() } };
+                File.WriteAllText(path, Json.Write(o) + "\r\n", new UTF8Encoding(true));
+                Log.Write("INFO", "TOOLS", "Settings exported", new LD { { "file", path }, { "profiles", Profiles.Count } });
+                ShowInfo(TF("csvSaved", path));
+            }
+            catch (Exception e) { Log.Write("ERROR", "TOOLS", "Settings could not be exported", Log.Error(e)); ShowInfo(e.Message); }
+        }
+
+        public void ImportTimerSettings(string path = null)
+        {
+            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            if (path == null)
+            {
+                using (var dlg = new OpenFileDialog { Filter = "Timer (*.json)|*.json" })
+                {
+                    if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                    path = dlg.FileName;
+                }
+            }
+            IDictionary<string, object> o = null;
+            try { o = Json.Parse(File.ReadAllText(path, Encoding.UTF8)) as IDictionary<string, object>; } catch { }
+            var st = Json.Obj(o, "settings");
+            if (o == null || Json.Str(o, "app") != "Timer by CanOnder" || st == null)
+            {
+                Log.Write("WARN", "TOOLS", "Not a Timer settings file", new LD { { "file", path } }); ShowInfo(T("importBad")); return;
+            }
+            if (!AskYesNo(T("importQ"))) return;
+            if (File.Exists(SettingsFile)) File.Copy(SettingsFile, SettingsBak, true);
+            Profiles.Clear();
+            foreach (object po in Json.List(o, "profiles"))
+            {
+                var p = po as OrderedDict;
+                if (p != null && PName(p) != "") Profiles.Add(p);
+            }
+            SaveProfiles();
+            UpdateProfileList();
+            UseSettings(st);
+            string lang = Json.Str(st, "lang");
+            if (Array.IndexOf(Lang.Codes, lang) >= 0) cmbLanguage.SelectedIndex = Array.IndexOf(Lang.Codes, lang);
+            if (Has(st, "dark")) chkDark.Checked = Json.Bool(st, "dark");
+            if (Has(st, "accent")) cmbAccent.SelectedIndex = Math.Max(0, Math.Min(5, Json.Int(st, "accent")));
+            SaveSettings();
+            Log.Write("INFO", "TOOLS", "Settings imported", new LD { { "file", path }, { "from_version", Json.Str(o, "version") }, { "profiles", Profiles.Count } });
+            ShowInfo(T("imported"));
+        }
+
+        public void SelectSoundFile()
+        {
+            using (var dlg = new OpenFileDialog { Filter = "WAV (*.wav)|*.wav" })
+            {
+                if (dlg.ShowDialog(this) != DialogResult.OK)
+                {
+                    if (cmbMelody.SelectedIndex == 3 && SoundFile == "") { Loading = true; cmbMelody.SelectedIndex = 0; Loading = false; }
+                    return;
+                }
+                SoundFile = dlg.FileName;
+            }
+            Log.Write("INFO", "UI", "Own alarm sound chosen", new LD { { "file", SoundFile } });
+            Loading = true; cmbMelody.SelectedIndex = 3; Loading = false;
+            Alarm = null; NewAlarmSound(); PlayAlarm(); RequestSave();
+        }
+
+        public void TrimMemory(string why)
+        {
+            // Gives memory that is not needed now back to Windows (lower number in Task Manager)
+            try
+            {
+                var p = Process.GetCurrentProcess();
+                long before = p.WorkingSet64;
+                Native.TrimMemory();
+                p.Refresh();
+                Log.Write("INFO", "APP", "Unused memory given back", new LD { { "why", why }, { "before_mb", Math.Round(before / 1048576.0, 1) }, { "after_mb", Math.Round(p.WorkingSet64 / 1048576.0, 1) } });
+            }
+            catch (Exception e) { Log.Write("WARN", "APP", "Memory could not be given back", Log.Error(e)); }
+        }
+
+        // ============================================================
+        //  The log at the start: everything about this computer
+        // ============================================================
+        static object Reg(string key, string name)
+        {
+            try { return Registry.GetValue(key, name, null); } catch { return null; }
+        }
+
+        static string ScreenData()
+        {
+            return string.Join(";", Screen.AllScreens.Select(sc => string.Format("{0}{1}x{2}@{3},{4}(work {5}x{6})",
+                sc.Primary ? "*" : "", sc.Bounds.Width, sc.Bounds.Height, sc.Bounds.X, sc.Bounds.Y, sc.WorkingArea.Width, sc.WorkingArea.Height)));
+        }
+
+        public static void WriteSessionInfo(string mode, IList<string> args)
+        {
+            var p = Process.GetCurrentProcess();
+            var os = new LD();
+            const string cv = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+            object name = Reg(cv, "ProductName");
+            if (name != null)
+            {
+                os.Add("name", Convert.ToString(name));
+                object rel = Reg(cv, "DisplayVersion");
+                os.Add("release", Convert.ToString(rel ?? Reg(cv, "ReleaseId")));
+                os.Add("build", string.Format("{0}.{1}", Reg(cv, "CurrentBuild"), Reg(cv, "UBR")));
+                object sp = Reg(cv, "CSDVersion");
+                if (sp != null) os.Add("sp", Convert.ToString(sp));
+            }
+            else os.Add("name", Environment.OSVersion.VersionString);
+            os.Add("version", Environment.OSVersion.Version.ToString());
+            os.Add("os64", Environment.Is64BitOperatingSystem);
+            os.Add("process64", Environment.Is64BitProcess);
+            string net = Convert.ToString(Reg(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release"));
+            bool admin = false;
+            try { admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); } catch { }
+
+            Log.Write("INFO", "APP", "Timer " + Version + " started", new LD {
+                { "version", Version }, { "date", VersionDate }, { "how", "Timer.exe (C#)" }, { "mode", mode == "" ? "normal" : mode },
+                { "pid", p.Id }, { "session", Log.SessionId }, { "process_started", p.StartTime }, { "args", args } });
+            Log.Write("INFO", "ENV", "Windows", os);
+            Log.Write("INFO", "ENV", ".NET", new LD { { "clr", Environment.Version.ToString() }, { "net_release", net },
+                { "apartment", Thread.CurrentThread.GetApartmentState() } });
+            Log.Write("INFO", "ENV", "User and region", new LD {
+                { "admin", admin }, { "culture", System.Globalization.CultureInfo.CurrentCulture.Name }, { "ui_culture", System.Globalization.CultureInfo.CurrentUICulture.Name },
+                { "timezone", TimeZoneInfo.Local.Id }, { "utc_offset", TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).ToString() }, { "oem_codepage", Oem.CodePage } });
+            Log.Write("INFO", "ENV", "Screens", new LD { { "screens", ScreenData() }, { "dpi_scale", DpiScale } });
+            Log.Write("INFO", "ENV", "Files", new LD {
+                { "root", Root }, { "exe", ExePath }, { "log", Log.File }, { "settings_exists", File.Exists(SettingsFile) },
+                { "profiles_exists", File.Exists(ProfileFile) }, { "backup_exists", File.Exists(SettingsBak) }, { "log_parts", Log.Files().Count } });
+        }
+    }
+}

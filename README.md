@@ -1,9 +1,10 @@
 # Timer by CNDER
 
 A small timer program for Windows. I first wrote it as a batch script when I was 13 (2021).
-Since version 2.3 it has been improved with Claude, and since 3.0 it is a PowerShell window.
+Since version 2.3 it has been improved with Claude. Versions 3.0 to 8.1 were a PowerShell window;
+since 9.0 Timer is a C# program (Windows Forms).
 
-**Current version: 8.1**
+**Current version: 9.0**
 
 ## Download
 
@@ -36,19 +37,27 @@ click **More info** and then **Run anyway**.
 |---|---|
 | Windows 10, 11 | Yes |
 | Windows 8, 8.1 | Yes |
-| Windows 7 SP1 | Only with PowerShell 3.0 or newer (.NET Framework 4.5.2 + WMF 5.1) |
+| Windows 7 SP1 | Yes, with .NET Framework 4.5 or newer (free download from Microsoft) |
 | Windows 7 without SP1, Vista, XP | No |
 
-On an unsupported version, Timer shows the required and the current versions and does not start.
+PowerShell is not needed any more since 9.0.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `Timer.ps1` | The whole program (PowerShell, UTF-8) |
-| `Timer.bat` | Starts `Timer.ps1` without the exe |
-| `Program.cs` | Source of `Timer.exe`: checks the Windows version, then runs `Timer.ps1` built into the exe |
-| `TimerNative.cs` | Windows helpers built into `Timer.exe` (taskbar progress, dark title bar, DPI). `Timer.ps1` has the same code for `Timer.bat` |
+| `src/Program.cs` | Start of `Timer.exe`: setup, uninstall and the normal window |
+| `src/MainForm.cs` | The window: controls, theme and language |
+| `src/TimerLogic.cs` | Profiles, settings, the timer modes, mini mode, statistics, More timers |
+| `src/Tools.cs` | Tools, Log tab, updates, install, start with Windows, command line, export and import |
+| `src/Events.cs` | Events of the window, the tick and the start |
+| `src/Dialogs.cs` | Message box with snooze, CMD Helper, What's new, versions, setup |
+| `src/Core.cs` | Log, JSON, time formats, command line, update script (no window; unit tests use it) |
+| `src/Lang.cs` | The texts in all languages (English is the base) |
+| `src/WhatsNew.cs` | What is new in each version, and the credits |
+| `src/SelfTest.cs` | The self-test that runs on GitHub |
+| `TimerNative.cs` | Windows helpers (taskbar progress, dark title bar, DPI, game mode, wake timer, alarm melody) |
+| `legacy/Timer.ps1` | Uploaded to each release for users of the old PowerShell version: it gets Timer.exe once |
 | `timer.ico` | Icon |
 
 Settings, profiles and the log (`timer.json`, `profiles.json`, `timer.log`) are created
@@ -65,7 +74,7 @@ next to the program and are not part of this repository.
 - Date and time with milliseconds.
 - Level: `DEBUG`, `INFO`, `WARN` or `ERROR`.
 - `#1a2b` is the id of one Timer window. Two open windows write to the same log.
-- Area: `APP`, `ENV`, `SETTINGS`, `PROFILE`, `TIMER`, `CMD`, `UI`, `GAME`, `MINI`, `STATS`, `TOOLS`, `UPDATE`, `INSTALL`, `LOG` or `PS`.
+- Area: `APP`, `ENV`, `SETTINGS`, `PROFILE`, `TIMER`, `CMD`, `UI`, `GAME`, `MINI`, `STATS`, `TOOLS`, `UPDATE`, `INSTALL`, `LOG` or `TEST`.
 - After ` | ` come the details as `key=value`.
   - Values with spaces are in quotes, and a quote inside is written twice.
   - Line breaks are written as `\n`.
@@ -79,18 +88,17 @@ Statistics read the timer results from all of these files.
 
 Every push runs the tests in GitHub Actions (`.github/workflows/test.yml`) on Windows:
 
-1. A syntax check of `Timer.ps1`.
-2. A check that the Windows helpers in `TimerNative.cs` and `Timer.ps1` are the same.
-3. Unit tests (`tests/Run-Tests.ps1`).
-4. A build of `Timer.exe`.
-5. A self-test with `Timer.ps1` and with `Timer.exe` (`tests/Run-SelfTest.ps1` and `tests/SelfTest.ps1`).
+1. A build of `Timer.exe` and `tests/UnitTests.exe`.
+2. Unit tests (`tests/UnitTests.cs`).
+3. A test of the update script (`tests/Run-UpdateTest.ps1`).
+4. A self-test with `Timer.exe` (`tests/Run-SelfTest.ps1` and `src/SelfTest.cs`).
 
 During the self-test, Timer goes through its main features by itself and checks its log.
 
 ### Building Timer.exe
 
 ```
-csc /target:winexe /win32icon:timer.ico /resource:Timer.ps1,Timer.ps1 /out:Timer.exe Program.cs TimerNative.cs
+csc /target:winexe /win32icon:timer.ico /r:System.Speech.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /out:Timer.exe src\*.cs TimerNative.cs
 ```
 
-(`csc` from .NET Framework 4, or `mcs` from Mono.)
+(`csc` from .NET Framework 4.5 or newer, or `mcs` from Mono.)

@@ -1,7 +1,7 @@
-# Starts Timer with TIMER_SELFTEST=1 in an empty folder. Timer goes through its
-# main features by itself and closes. Then timer.log is checked.
-# Run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-SelfTest.ps1 -Mode ps1   (or exe)
-param([ValidateSet('ps1', 'exe')][string]$Mode = 'ps1')
+# Starts Timer.exe with TIMER_SELFTEST=1 in an empty folder. Timer goes through its
+# main features by itself (src\SelfTest.cs) and closes. Then timer.log is checked.
+# Run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-SelfTest.ps1
+$Mode = 'exe'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $base = $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })
 $dir = Join-Path $base "timer-selftest-$Mode"
@@ -9,16 +9,8 @@ if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 [void](New-Item -ItemType Directory -Path $dir)
 $env:TIMER_SELFTEST = '1'
 
-Copy-Item (Join-Path $PSScriptRoot 'SelfTest.ps1') $dir
-if ($Mode -eq 'exe') {
-    Copy-Item (Join-Path $repo 'Timer.exe') $dir
-    $p = Start-Process (Join-Path $dir 'Timer.exe') -WorkingDirectory $dir -PassThru
-} else {
-    Copy-Item (Join-Path $repo 'Timer.ps1'), (Join-Path $repo 'timer.ico') $dir
-    $env:TIMER_ROOT = $dir
-    $p = Start-Process powershell.exe -WorkingDirectory $dir -PassThru `
-        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -STA -File `"$dir\Timer.ps1`""
-}
+Copy-Item (Join-Path $repo 'Timer.exe') $dir
+$p = Start-Process (Join-Path $dir 'Timer.exe') -WorkingDirectory $dir -PassThru
 $finished = $p.WaitForExit(240000)
 if (-not $finished) { try { $p.Kill() } catch { } }
 

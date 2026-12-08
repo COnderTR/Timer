@@ -5,11 +5,8 @@
 #  3. an older version (before 7.0) -> just swapped, no going back
 # Run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\Run-UpdateTest.ps1
 $ErrorActionPreference = 'Stop'
-$path = (Resolve-Path (Join-Path $PSScriptRoot '..\Timer.ps1')).Path
-$ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
-$want = 'Get-UpdateScriptLines', 'Get-WaitLines'
-$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $want -contains $n.Name }, $true)
-foreach ($f in $fn) { . ([scriptblock]::Create($f.Extent.Text)) }
+# The script lines come from Timer itself (Core.UpdateScriptLines), through UnitTests.exe
+$unit = (Resolve-Path (Join-Path $PSScriptRoot 'UnitTests.exe')).Path
 
 $script:Fails = 0
 function Test-True([bool]$Ok, [string]$Name) {
@@ -30,7 +27,8 @@ function Invoke-Case([string]$Name, [string]$Tag, [bool]$NewOpens) {
     if ($NewOpens) { [IO.File]::WriteAllText($new, "@rem NEW`r`n@del `"$pending`"`r`n@exit`r`n") }
     else { [IO.File]::WriteAllText($new, "@rem NEW`r`n@exit`r`n") }
     $file = Join-Path $dir 'update.cmd'
-    [IO.File]::WriteAllLines($file, [string[]](Get-UpdateScriptLines $target $new $Tag 999999), [Text.Encoding]::ASCII)
+    & $unit updatescript $target $new $Tag 999999 $file
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $file)) { throw 'UnitTests.exe could not write the update script' }
     Write-Host "---- $Name ($Tag)"
     $p = Start-Process cmd.exe -ArgumentList "/c `"$file`"" -WindowStyle Hidden -PassThru
     if (-not $p.WaitForExit(150000)) { $p.Kill(); Test-True $false "$($Name): script finished" }

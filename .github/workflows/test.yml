@@ -12,50 +12,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Syntax check
+      - name: Build Timer.exe and UnitTests.exe
         shell: powershell
         run: |
-          $errors = $null
-          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\Timer.ps1", [ref]$null, [ref]$errors)
-          if ($errors) {
-            $errors | ForEach-Object { Write-Host "::error file=Timer.ps1,line=$($_.Extent.StartLineNumber)::$($_.Message)" }
-            exit 1
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          # References that are not in the default list of csc
+          $refs = foreach ($n in 'System.Speech', 'System.IO.Compression', 'System.IO.Compression.FileSystem') {
+            '/r:' + [Reflection.Assembly]::LoadWithPartialName($n).Location
           }
-          Write-Host 'No syntax errors'
-
-      - name: Native helpers are the same in Timer.ps1 and TimerNative.cs
-        shell: powershell
-        run: |
-          $ps1 = [IO.File]::ReadAllText("$PWD\Timer.ps1") -replace "`r", ''
-          $a = $ps1.IndexOf("`$script:NativeSource = @'`n") + "`$script:NativeSource = @'`n".Length
-          $b = $ps1.IndexOf("`n'@", $a)
-          $cs = ([IO.File]::ReadAllText("$PWD\TimerNative.cs") -replace "`r", '') -split "`n", 3
-          if ($ps1.Substring($a, $b - $a).TrimEnd() -ne $cs[2].TrimEnd()) { Write-Host '::error::TimerNative.cs and the copy in Timer.ps1 are different'; exit 1 }
-          Write-Host 'Same'
+          & $csc /nologo /target:winexe /optimize+ /win32icon:timer.ico $refs /out:Timer.exe src\*.cs TimerNative.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $csc /nologo /target:exe /out:tests\UnitTests.exe tests\UnitTests.cs src\Core.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Item Timer.exe | Format-List Name, Length
 
       - name: Unit tests
         shell: powershell
-        run: .\tests\Run-Tests.ps1
+        run: |
+          & .\tests\UnitTests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Update script test
         shell: powershell
         run: .\tests\Run-UpdateTest.ps1
 
-      - name: Build Timer.exe
+      - name: Self-test
         shell: powershell
-        run: |
-          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe /win32icon:timer.ico /resource:Timer.ps1,Timer.ps1 /out:Timer.exe Program.cs TimerNative.cs
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Item Timer.exe | Format-List Name, Length
-
-      - name: Self-test with Timer.ps1
-        shell: powershell
-        run: .\tests\Run-SelfTest.ps1 -Mode ps1
-
-      - name: Self-test with Timer.exe
-        shell: powershell
-        run: .\tests\Run-SelfTest.ps1 -Mode exe
+        run: .\tests\Run-SelfTest.ps1
 
       - name: Keep the build and the logs
         if: always()
