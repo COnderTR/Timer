@@ -169,6 +169,7 @@ namespace TimerApp
             var chkAppend = C<Toggle>(10, 362, 470, 24, m.T("hAppend"));
             string current = m.cmbCommand.Text.Trim();
             chkAppend.Enabled = current != "" && !current.Equals("LOOP", StringComparison.OrdinalIgnoreCase);
+            chkAppend.Checked = chkAppend.Enabled;   // a command is already there: add to it with ;; (can be turned off)
             f.Controls.Add(chkAppend);
             var btnOk = C<RoundButton>(260, 397, 120, 32, m.T("useCmd"));
             var btnNo = C<RoundButton>(385, 397, 95, 32, m.T("cancel"));

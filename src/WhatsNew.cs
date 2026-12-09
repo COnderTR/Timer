@@ -13,6 +13,7 @@ namespace TimerApp {
             "- Fixed the Start button not working after the Windows clock was changed\n" +
             "- Fixed timers and the stopwatch going wrong when the Windows clock is changed\n" +
             "- Fixed the order of the list of versions: newest first\n" +
+            "- Fixed the command helper replacing the command: it now adds to it with ;;\n" +
             "- Fixed the \"At a time\" timer not going off when the Windows clock was set back before its time\n" +
             "\n" +
             "WHAT'S NEW IN 9.0\n" +
