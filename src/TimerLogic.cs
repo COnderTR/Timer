@@ -53,6 +53,7 @@ namespace TimerApp
             if (State != "idle")
             {
                 if (RunMode != "CLOCK") EndTime = mv(EndTime);
+                else EndTime = Core.ClockEndAfterChange(EndTime, DateTime.Now, GetClockDays());   // follows the new clock
                 PhaseStart = mv(PhaseStart); SwStart = mv(SwStart); ProcSince = mv(ProcSince); ProcCheck = mv(ProcCheck);
                 NetQuietSince = mv(NetQuietSince); NetLastTime = mv(NetLastTime);
                 if (State == "running" && EndArmed) ResetEndTimer();

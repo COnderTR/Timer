@@ -139,6 +139,14 @@ namespace TimerApp
             return t.AddDays(1);
         }
 
+        // "At a time" after the Windows clock was changed: the next time HH:mm comes on the new clock,
+        // but never later than before (a time that was passed by the change still ends now)
+        public static DateTime ClockEndAfterChange(DateTime end, DateTime now, ICollection<int> days)
+        {
+            DateTime next = GetNextClockTime(now, end.Hour, end.Minute, days);
+            return next < end ? next : end;
+        }
+
         // ---------- command line ----------
         public static int ConvertToSeconds(string text)
         {

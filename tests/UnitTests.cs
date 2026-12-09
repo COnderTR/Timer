@@ -152,6 +152,11 @@ static class UnitTests
         var tags = new List<string> { "v9.0", "v2.3", "v9.1", "v4.0", "v10.0" };
         tags.Sort(Core.CompareTags);
         Eq(string.Join(",", tags), "v10.0,v9.1,v9.0,v4.0,v2.3", "versions are sorted newest first");
+        var clockEnd = new DateTime(2026, 12, 10, 1, 0, 0);
+        Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 0, 47, 6), null), new DateTime(2026, 12, 9, 1, 0, 0), "At a time: clock set back before the time, it comes today");
+        Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 5, 0, 0), null), clockEnd, "At a time: clock set back after the time, still tomorrow");
+        Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 10, 3, 0, 0), null), clockEnd, "At a time: clock set past the time, it ends now");
+        Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 0, 30, 0), new[] { 4 }), clockEnd, "At a time: today is not one of the days");
         Eq(Core.GetPreviousVersion("7.0", new string[0], null, "7.1"), "7.0", "previous version: from the settings");
         Eq(Core.GetPreviousVersion(null, new[] { "[2026-12-07 01:53:01.036] INFO  #8736 UPDATE   UPDATE to 7.1 | from=6.2 to=7.1" }, null, "7.1"), "6.2", "previous version: from the new log");
         Eq(Core.GetPreviousVersion(null, new[] { "[06.12.2026 21:43:08] UPDATE to 4.2", "[06.12.2026 22:27:16] UPDATE to 7.1" }, null, "7.1"), "4.2", "previous version: from the old log");

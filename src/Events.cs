@@ -229,9 +229,9 @@ namespace TimerApp
                 // The Windows clock was changed: timers keep their real time left (At a time follows the new clock)
                 ShiftTimes(TimeSpan.FromMilliseconds(jump));
                 Log.Write(State == "idle" && Extras.Count == 0 ? "DEBUG" : "WARN", "APP", "Windows clock changed, timers keep their time left",
-                    new LD { { "jump_s", Math.Round(jump / 1000, 1) }, { "state", State }, { "mode", RunMode } });
+                    new LD { { "jump_s", Math.Round(jump / 1000, 1) }, { "state", State }, { "mode", RunMode }, { "ends", State == "idle" ? null : (object)EndTime } });
                 // Tell the user once, when something is running
-                if (State != "idle" || Extras.Count > 0) ShowBalloon(T("clockChanged"));
+                if (State != "idle" || Extras.Count > 0) ShowBalloon(T(State != "idle" && RunMode == "CLOCK" ? "clockChangedClock" : "clockChanged"));
             }
             // A long gap: the PC slept or the window was busy
             else if (wall > 3000 || mono > 3000)

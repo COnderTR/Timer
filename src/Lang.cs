@@ -307,6 +307,7 @@ namespace TimerApp {
                 { "warnBefore", "Warn before the end (min):" },
                 { "warnLeft", "{0} min left - {1}" },
                 { "clockChanged", "The Windows clock was changed. Timers keep their time left." },
+                { "clockChangedClock", "The Windows clock was changed. The \"At a time\" timer now goes by the new clock." },
                 { "warnTip", "0 = off. A notification shows this many minutes before the end." },
             };
             Texts["tr"] = new Dictionary<string, string> {
@@ -609,6 +610,7 @@ namespace TimerApp {
                 { "warnBefore", "Bitmeden önce uyar (dk):" },
                 { "warnLeft", "{0} dk kaldı - {1}" },
                 { "clockChanged", "Windows saati değiştirildi. Zamanlayıcılar kalan sürelerini koruyor." },
+                { "clockChangedClock", "Windows saati değiştirildi. \"Belirli saatte\" zamanlayıcısı artık yeni saate göre çalışıyor." },
                 { "warnTip", "0 = kapalı. Bitişten bu kadar dakika önce bildirim çıkar." },
             };
             Texts["de"] = new Dictionary<string, string> {
@@ -911,6 +913,7 @@ namespace TimerApp {
                 { "warnBefore", "Vor dem Ende warnen (Min):" },
                 { "warnLeft", "Noch {0} Min - {1}" },
                 { "clockChanged", "Die Windows-Uhr wurde geändert. Timer behalten ihre Restzeit." },
+                { "clockChangedClock", "Die Windows-Uhr wurde geändert. Der Timer „Zu einer Uhrzeit“ richtet sich jetzt nach der neuen Uhrzeit." },
                 { "warnTip", "0 = aus. So viele Minuten vor dem Ende erscheint ein Hinweis." },
             };
             Texts["ru"] = new Dictionary<string, string> {
@@ -1213,6 +1216,7 @@ namespace TimerApp {
                 { "warnBefore", "Предупредить до конца (мин):" },
                 { "warnLeft", "Осталось {0} мин - {1}" },
                 { "clockChanged", "Часы Windows изменены. Таймеры сохраняют оставшееся время." },
+                { "clockChangedClock", "Часы Windows изменены. Таймер «В указанное время» теперь идёт по новому времени." },
                 { "warnTip", "0 = выкл. Уведомление появится за столько минут до конца." },
             };
             Texts["zh"] = new Dictionary<string, string> {
@@ -1515,6 +1519,7 @@ namespace TimerApp {
                 { "warnBefore", "结束前提醒（分钟）：" },
                 { "warnLeft", "还剩 {0} 分钟 - {1}" },
                 { "clockChanged", "Windows 时间已更改。计时器保留剩余时间。" },
+                { "clockChangedClock", "Windows 时间已更改。“定时”计时器现在按新时间运行。" },
                 { "warnTip", "0 = 关闭。在结束前这么多分钟显示通知。" },
             };
             Texts["es"] = new Dictionary<string, string> {
@@ -1817,6 +1822,7 @@ namespace TimerApp {
                 { "warnBefore", "Avisar antes del final (min):" },
                 { "warnLeft", "Quedan {0} min - {1}" },
                 { "clockChanged", "Se cambió el reloj de Windows. Los temporizadores conservan su tiempo restante." },
+                { "clockChangedClock", "Se cambió el reloj de Windows. El temporizador «A una hora» ahora sigue la nueva hora." },
                 { "warnTip", "0 = desactivado. Aparece un aviso estos minutos antes del final." },
             };
             Texts["fr"] = new Dictionary<string, string> {
@@ -2119,6 +2125,7 @@ namespace TimerApp {
                 { "warnBefore", "Prévenir avant la fin (min) :" },
                 { "warnLeft", "Encore {0} min - {1}" },
                 { "clockChanged", "L'horloge de Windows a été modifiée. Les minuteurs gardent leur temps restant." },
+                { "clockChangedClock", "L'horloge de Windows a été modifiée. Le minuteur « À une heure » suit maintenant la nouvelle heure." },
                 { "warnTip", "0 = désactivé. Une notification s'affiche ce nombre de minutes avant la fin." },
             };
             Texts["it"] = new Dictionary<string, string> {
@@ -2421,6 +2428,7 @@ namespace TimerApp {
                 { "warnBefore", "Avvisa prima della fine (min):" },
                 { "warnLeft", "Mancano {0} min - {1}" },
                 { "clockChanged", "L'orologio di Windows è stato cambiato. I timer mantengono il tempo rimanente." },
+                { "clockChangedClock", "L'orologio di Windows è stato cambiato. Il timer «A un orario» ora segue il nuovo orario." },
                 { "warnTip", "0 = disattivato. Un avviso appare questi minuti prima della fine." },
             };
             Texts["pt"] = new Dictionary<string, string> {
@@ -2723,6 +2731,7 @@ namespace TimerApp {
                 { "warnBefore", "Avisar antes do fim (min):" },
                 { "warnLeft", "Faltam {0} min - {1}" },
                 { "clockChanged", "O relógio do Windows foi alterado. Os temporizadores mantêm o tempo restante." },
+                { "clockChangedClock", "O relógio do Windows foi alterado. O temporizador \"Em um horário\" agora segue o novo horário." },
                 { "warnTip", "0 = desligado. Um aviso aparece estes minutos antes do fim." },
             };
             Texts["ja"] = new Dictionary<string, string> {
@@ -3025,6 +3034,7 @@ namespace TimerApp {
                 { "warnBefore", "終了前に通知（分）:" },
                 { "warnLeft", "残り {0} 分 - {1}" },
                 { "clockChanged", "Windows の時計が変更されました。タイマーは残り時間を保ちます。" },
+                { "clockChangedClock", "Windows の時計が変更されました。「指定時刻」タイマーは新しい時刻に合わせて動きます。" },
                 { "warnTip", "0 = オフ。終了のこの分数前に通知します。" },
             };
         }
