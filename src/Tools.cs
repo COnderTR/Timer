@@ -325,7 +325,77 @@ namespace TimerApp
                     return;
                 }
                 Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", true } });
+                var tv = Core.ParseVersion(tag);
+                OmitLastVersion = tv != null && tv < new System.Version(7, 1);
                 if (beforeClose != null) beforeClose(); else SaveSettings();
+                ExitReason = "update to " + tag;
+                Deleted = true;   // close without questions
+                Close();
+            });
+        }
+
+        // The batch versions (2.x) come as a zip: their files go next to Timer.exe and the shortcuts open Timer.bat.
+        // Timer.exe stays, so opening it is the way back.
+        public void InstallBatch(IDictionary<string, object> rel, string tag)
+        {
+            IDictionary<string, object> asset = null;
+            foreach (IDictionary<string, object> a in Json.List(rel, "assets"))
+                if (Json.Str(a, "name").EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) asset = a;
+            Match m = asset == null ? Match.Empty : Regex.Match(Json.Str(asset, "digest"), "^sha256:([0-9a-fA-F]{64})$");
+            if (asset == null || !m.Success)
+            {
+                Log.Write("ERROR", "UPDATE", "Release has no usable file", new LD { { "wanted", "*.zip" }, { "found", asset != null } });
+                ShowInfo(T("updNoFile")); return;
+            }
+            string expected = m.Groups[1].Value.ToLowerInvariant();
+            string zip = Path.Combine(Path.GetTempPath(), "Timer-" + tag + ".zip");
+            string url = Json.Str(asset, "browser_download_url");
+            Log.Write("INFO", "UPDATE", "Downloading", new LD { { "tag", tag }, { "file", Json.Str(asset, "name") }, { "url", url }, { "to", zip }, { "sha256", expected } });
+            lblStatus.Text = TF("updDownloading", tag);
+            Cursor = Cursors.WaitCursor;
+            btnUpdate.Enabled = false;
+            RunBackground(() => Web(url, zip, 30000), (file, err, ms) =>
+            {
+                Cursor = Cursors.Default;
+                btnUpdate.Enabled = true;
+                var files = new List<string>();
+                string bat = Path.Combine(Root, "Timer.bat");
+                try
+                {
+                    if (err != null) throw new Exception(err);
+                    string actual = FileSha256(zip);
+                    Log.Write("INFO", "UPDATE", "Download finished", new LD { { "ms", ms }, { "sha256", actual }, { "matches", actual == expected } });
+                    if (actual != expected) throw new Exception(T("updBadHash"));
+                    // Only plain files of the batch version, straight into Timer's folder (config.bat of the user is never in the zip)
+                    using (var z = ZipFile.OpenRead(zip))
+                        foreach (var e in z.Entries)
+                        {
+                            string n = e.Name;
+                            if (n == "" || n != e.FullName || !Regex.IsMatch(n, @"^[\w.-]+\.(bat|vbs)$", RegexOptions.IgnoreCase)) continue;
+                            e.ExtractToFile(Path.Combine(Root, n), true);
+                            files.Add(n);
+                        }
+                    if (!File.Exists(bat)) throw new Exception("Timer.bat");
+                    // The shortcuts open the batch version, with Timer's icon
+                    foreach (string lnk in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Timer.lnk"),
+                                                   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk") })
+                        if (File.Exists(lnk)) NewShortcut(lnk, bat, ExePath);
+                    // The batch version cannot start with Windows
+                    if (IsStartup()) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue("CanOnderTimer", false); } catch { } }
+                }
+                catch (Exception e)
+                {
+                    Log.Write("ERROR", "UPDATE", "Update failed", Log.Error(e));
+                    lblStatus.Text = T("ready");
+                    ShowInfo(TF("updFailed", e.Message));
+                    return;
+                }
+                finally { try { File.Delete(zip); } catch { } }
+                Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", false }, { "files", files }, { "folder", Root } });
+                OmitLastVersion = true;
+                SaveSettings();
+                try { Process.Start(new ProcessStartInfo(bat) { WorkingDirectory = Root, UseShellExecute = true }); }
+                catch (Exception e) { Log.Write("WARN", "UPDATE", "Timer.bat could not be started", Log.Error(e)); }
                 ExitReason = "update to " + tag;
                 Deleted = true;   // close without questions
                 Close();
@@ -370,7 +440,7 @@ namespace TimerApp
             var sb = new StringBuilder(TF("verHead", tag));
             sb.Append("\n\n");
             foreach (string k in keys) sb.Append(T(k)).Append("\n");
-            sb.Append("\n").Append(TF(exe ? "verAnyway" : "verBatchOpen", tag));
+            sb.Append("\n").Append(TF("verAnyway", tag));
             bool yes = AskYesNo(sb.ToString(), MessageBoxIcon.Warning);
             Log.Write("INFO", "UPDATE", "Warnings for another version shown", new LD { { "tag", tag }, { "warnings", keys }, { "has_exe", exe }, { "go_on", yes } });
             return yes;
@@ -439,15 +509,8 @@ namespace TimerApp
                 var rel = rels[pick];
                 string tag = TagOf(rel);
                 if (!AskOtherVersion(rel, tag)) return;
-                if (!HasExe(rel))
-                {
-                    // The batch versions are a zip: open their page
-                    Log.Write("INFO", "UPDATE", "Download page of a batch version opened", new LD { { "tag", tag } });
-                    try { Process.Start(Json.Str(rel, "html_url")); } catch (Exception e) { Log.Write("WARN", "UPDATE", "Page could not be opened", Log.Error(e)); }
-                    return;
-                }
-                Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version } });
-                InstallUpdate(rel, tag);
+                Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version }, { "batch", !HasExe(rel) } });
+                if (HasExe(rel)) InstallUpdate(rel, tag); else InstallBatch(rel, tag);
             });
         }
 
@@ -460,7 +523,7 @@ namespace TimerApp
             return string.Equals(here, InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         }
 
-        public static void NewShortcut(string path, string target)
+        public static void NewShortcut(string path, string target, string icon = null)
         {
             // WScript.Shell through late binding (no extra reference needed)
             Type t = Type.GetTypeFromProgID("WScript.Shell");
@@ -472,7 +535,7 @@ namespace TimerApp
                 Action<string, object> set = (n, v) => lt.InvokeMember(n, System.Reflection.BindingFlags.SetProperty, null, lnk, new[] { v });
                 set("TargetPath", target);
                 set("WorkingDirectory", Path.GetDirectoryName(target));
-                set("IconLocation", target + ",0");
+                set("IconLocation", (icon ?? target) + ",0");
                 set("Description", "Timer by CanOnder");
                 lt.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, lnk, null);
             }

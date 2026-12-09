@@ -7,7 +7,7 @@ namespace TimerApp {
             "- Added a notification when the Windows clock is changed while a timer runs\n" +
             "- Added warnings before going back to an older version: no updates, no support, settings that are lost\n" +
             "- Added an offer to go through Timer 6.0 when settings of Timer 3.1 or older are found\n" +
-            "- Added Timer 2.3, 3.1 and 4.0 to the list of versions\n" +
+            "- Added Timer 2.3, 3.1 and 4.0 to the list of versions; Timer 2.3 (batch) is installed right from Timer\n" +
             "- Removed the page name that popped up over the page bar\n" +
             "- Fixed snooze: the snoozed timer runs its command again instead of only a message\n" +
             "- Fixed the Start button not working after the Windows clock was changed\n" +

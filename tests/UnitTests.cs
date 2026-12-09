@@ -144,7 +144,7 @@ static class UnitTests
         Eq(string.Join(",", Core.VersionWarnings("4.1", "9.1", false)), "verNoSupport,verNoUpdLine,verNewLost", "4.1 cannot update itself");
         Eq(string.Join(",", Core.VersionWarnings("4.2", "9.1", false)), "verNoSupport,verNewLost", "4.2 can update itself");
         Eq(string.Join(",", Core.VersionWarnings("3.1", "9.1", false)), "verNoSupport,verNoUpdLine,verNewLost,verVia60", "3.1: back only through 6.0");
-        Eq(string.Join(",", Core.VersionWarnings("2.3", "9.1", false)), "verNoSupport,verNoUpdLine,verBatchSettings,verVia60", "2.3 is the batch version");
+        Eq(string.Join(",", Core.VersionWarnings("2.3", "9.1", false)), "verNoSupport,verNoUpdLine,verBatchSettings,verBatchFiles,verVia60", "2.3 is the batch version");
         Eq(Core.NeedsRouteVia60("3.1", false), true, "settings of 3.1 need 6.0");
         Eq(Core.NeedsRouteVia60("4.0", true), false, "settings of 4.0 are read directly");
         Eq(Core.NeedsRouteVia60("", true), true, "only batch files: 6.0");
@@ -153,6 +153,7 @@ static class UnitTests
         tags.Sort(Core.CompareTags);
         Eq(string.Join(",", tags), "v10.0,v9.1,v9.0,v4.0,v2.3", "versions are sorted newest first");
         Eq(Core.GetPreviousVersion(null, new[] { "[2026-12-09 03:06:29.568] INFO  #ab50 UPDATE   UPDATE to 9.1 | from=9.1 to=9.1", "[2026-12-09 01:02:36.245] INFO  #945d UPDATE   UPDATE to 3.1 | from=9.1 to=3.1", "[09.12.2026 03:12:36] START  Until 01:00" }, new[] { "mode", "seconds" }, "9.1"), "3.1", "previous version: went to 3.1, then 9.1 installed by hand");
+        Eq(Core.GetPreviousVersion(null, new[] { "[2026-12-09 13:50:00.000] INFO  #ab50 UPDATE   UPDATE to 2.3 | from=9.1 to=2.3 exe=false" }, new[] { "mode", "dark" }, "9.1"), "2.3", "previous version: went to the batch version 2.3");
         var clockEnd = new DateTime(2026, 12, 10, 1, 0, 0);
         Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 0, 47, 6), null), new DateTime(2026, 12, 9, 1, 0, 0), "At a time: clock set back before the time, it comes today");
         Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 5, 0, 0), null), clockEnd, "At a time: clock set back after the time, still tomorrow");

@@ -329,7 +329,7 @@ namespace TimerApp
             if (t == null || c == null || t >= c) return list;
             list.Add("verNoSupport");
             if (t < new Version(4, 2)) list.Add("verNoUpdLine");        // no updater before 4.2
-            if (t < new Version(3, 0)) list.Add("verBatchSettings");    // batch versions do not read timer.json
+            if (t < new Version(3, 0)) { list.Add("verBatchSettings"); list.Add("verBatchFiles"); }   // batch versions do not read timer.json
             else list.Add("verNewLost");
             if (t < new Version(4, 0)) list.Add("verVia60");            // 2.3 - 3.1: back only through 6.0
             if (win7 && t < new Version(9, 0)) list.Add("verNoWin7");   // PowerShell versions

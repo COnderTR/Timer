@@ -33,6 +33,7 @@ namespace TimerApp
         public TimeSpan PauseLeft, SwAccum, LapLast;
         public bool WarnDone, EndArmed, AwakeOn, WakeWarned, AlarmLooping, Deleted, AskInstalled = true, UpdateBusy;
         public bool OldDataAsked, ExampleProfilesMade;
+        public bool OmitLastVersion;   // going to a version before 7.1: it does not keep lastVersion up to date
         public HashSet<int> ProcKnown = new HashSet<int>();
         public long NetLastBytes = -1;
         public double NetRate;
@@ -452,6 +453,7 @@ namespace TimerApp
             try
             {
                 var obj = GetSettingsObject();
+                if (OmitLastVersion) obj.Remove("lastVersion");
                 var flat = FlatSettings(obj);
                 if (lastSaved != null)
                 {
