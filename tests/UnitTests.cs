@@ -152,6 +152,7 @@ static class UnitTests
         var tags = new List<string> { "v9.0", "v2.3", "v9.1", "v4.0", "v10.0" };
         tags.Sort(Core.CompareTags);
         Eq(string.Join(",", tags), "v10.0,v9.1,v9.0,v4.0,v2.3", "versions are sorted newest first");
+        Eq(Core.GetPreviousVersion(null, new[] { "[2026-12-09 03:06:29.568] INFO  #ab50 UPDATE   UPDATE to 9.1 | from=9.1 to=9.1", "[2026-12-09 01:02:36.245] INFO  #945d UPDATE   UPDATE to 3.1 | from=9.1 to=3.1", "[09.12.2026 03:12:36] START  Until 01:00" }, new[] { "mode", "seconds" }, "9.1"), "3.1", "previous version: went to 3.1, then 9.1 installed by hand");
         var clockEnd = new DateTime(2026, 12, 10, 1, 0, 0);
         Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 0, 47, 6), null), new DateTime(2026, 12, 9, 1, 0, 0), "At a time: clock set back before the time, it comes today");
         Eq(Core.ClockEndAfterChange(clockEnd, new DateTime(2026, 12, 9, 5, 0, 0), null), clockEnd, "At a time: clock set back after the time, still tomorrow");

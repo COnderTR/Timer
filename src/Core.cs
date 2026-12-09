@@ -360,19 +360,27 @@ namespace TimerApp
             // 3. the old log: the "UPDATE to" line before the last one
             // 4. settings that only some versions have (rough)
             if (!string.IsNullOrEmpty(lastVersion)) return lastVersion;
-            string esc = Regex.Escape(current);
-            for (int i = lines.Count - 1; i >= 0; i--)
-            {
-                var m = Regex.Match(lines[i], "UPDATE to " + esc + " \\| from=([0-9.]+)");
-                if (m.Success) return m.Groups[1].Value;
-            }
-            var old = new List<string>();
+            // The last update in the log decides: to this version -> the version it came from;
+            // to another version -> that version ran last (and this one was installed again by hand)
+            var oldList = new List<string>();
             foreach (string l in lines)
             {
                 var m = Regex.Match(l, "^\\[\\d\\d\\.\\d\\d\\.\\d{4} [\\d:]+\\] UPDATE to ([0-9.]+)");
-                if (m.Success) old.Add(m.Groups[1].Value);
+                if (m.Success) oldList.Add(m.Groups[1].Value);
             }
-            if (old.Count >= 2 && old[old.Count - 1] == current) return old[old.Count - 2];
+            for (int i = lines.Count - 1; i >= 0; i--)
+            {
+                var m = Regex.Match(lines[i], "UPDATE to ([0-9.]+) \\| from=([0-9.]+)");
+                if (m.Success) return m.Groups[1].Value == current ? m.Groups[2].Value : m.Groups[1].Value;
+                m = Regex.Match(lines[i], "^\\[\\d\\d\\.\\d\\d\\.\\d{4} [\\d:]+\\] UPDATE to ([0-9.]+)");
+                if (m.Success)
+                {
+                    // The old log (5.2 and before) has no "from": the update line before it
+                    if (m.Groups[1].Value != current) return m.Groups[1].Value;
+                    if (oldList.Count >= 2) return oldList[oldList.Count - 2];
+                    break;
+                }
+            }
             if (savedKeys != null)
             {
                 if (savedKeys.Contains("volume")) return "6.1";

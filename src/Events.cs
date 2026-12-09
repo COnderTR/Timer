@@ -252,7 +252,7 @@ namespace TimerApp
         {
             Log.Write("INFO", "APP", "Timer closed", new LD {
                 { "reason", ExitReason != "" ? ExitReason : "window closed" }, { "close_reason", closeReason },
-                { "ran_s", DateTime.Now - SessionStart }, { "timers_started", RunId }, { "log_lines", Log.Writes },
+                { "ran_s", SessionRan }, { "timers_started", RunId }, { "log_lines", Log.Writes },
                 { "memory_mb", Math.Round(Process.GetCurrentProcess().WorkingSet64 / 1048576.0, 1) } });
         }
 

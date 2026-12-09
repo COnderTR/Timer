@@ -27,6 +27,9 @@ namespace TimerApp
         public DateTime PhaseStart = DateTime.MinValue, EndTime, EndedAt = DateTime.MinValue, SwStart, ProcSince, ProcCheck,
             NetQuietSince, NetLastTime, WakeAt = DateTime.MinValue, TickLast, LogViewAt;
         public static readonly DateTime SessionStart = DateTime.Now;
+        static readonly int SessionTick = Environment.TickCount;
+        // How long Timer has run (Windows tick count: right even when the clock was changed)
+        public static TimeSpan SessionRan { get { return TimeSpan.FromMilliseconds((uint)unchecked(Environment.TickCount - SessionTick)); } }
         public TimeSpan PauseLeft, SwAccum, LapLast;
         public bool WarnDone, EndArmed, AwakeOn, WakeWarned, AlarmLooping, Deleted, AskInstalled = true, UpdateBusy;
         public bool OldDataAsked, ExampleProfilesMade;

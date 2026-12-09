@@ -77,7 +77,7 @@ namespace TimerApp
                     form.ChooseLanguage(MainForm.ReadSettingsFile(MainForm.SettingsFile));
                     form.SetPalette();
                     if (mode == "setup") Dialogs.Setup(form); else Dialogs.Uninstall(form);
-                    Log.Write("INFO", "APP", "Timer closed", new LD { { "reason", mode + " window closed" }, { "ran_s", DateTime.Now - MainForm.SessionStart } });
+                    Log.Write("INFO", "APP", "Timer closed", new LD { { "reason", mode + " window closed" }, { "ran_s", MainForm.SessionRan } });
                     form.tray.Dispose();
                     return 0;
                 }
