@@ -465,7 +465,8 @@ namespace TimerApp
         public static List<string> WaitLines(int waitPid, int maxSeconds)
         {
             // Start of the scripts: wait until Timer (process waitPid) has closed
-            return new List<string> { "@echo off", "set n=0", ":wait", "timeout /t 1 /nobreak >nul", "set /a n+=1",
+            // ping waits a second also without a console window (timeout stops at once there)
+            return new List<string> { "@echo off", "set n=0", ":wait", "ping -n 2 127.0.0.1 >nul", "set /a n+=1",
                 string.Format(Inv, "tasklist /fi \"PID eq {0}\" 2>nul | find \" {0} \" >nul && if %n% lss {1} goto wait", waitPid, maxSeconds) };
         }
 
@@ -479,8 +480,19 @@ namespace TimerApp
             string pending = Path.Combine(dir, "timer.update-pending");
             string failed = Path.Combine(dir, "timer.update-failed");
             var lines = WaitLines(waitPid, 120);
+            string notDone = Path.Combine(dir, "timer.update-notdone");
             lines.Add(string.Format("copy /y \"{0}\" \"{0}.old\" >nul 2>&1", target));
-            lines.Add(string.Format("move /y \"{0}\" \"{1}\" >nul 2>&1 || (if %n% lss 150 goto wait)", newFile, target));
+            // Timer.exe can stay in use a little longer (antivirus, another Timer): try again for a minute
+            lines.Add("set m=0");
+            lines.Add(":move");
+            lines.Add(string.Format("move /y \"{0}\" \"{1}\" >nul 2>&1 && goto moved", newFile, target));
+            lines.Add("set /a m+=1");
+            lines.Add("if %m% lss 60 (ping -n 2 127.0.0.1 >nul & goto move)");
+            // Still in use: the old version opens again and says so
+            lines.Add(string.Format("(echo {0})> \"{1}\"", tag, notDone));
+            lines.Add(string.Format("start \"\" \"{0}\"", target));
+            lines.Add("del \"%~f0\" & exit /b");
+            lines.Add(":moved");
             Version v = ParseVersion(tag);
             if (v != null && v >= new Version(7, 0))
             {
@@ -489,7 +501,7 @@ namespace TimerApp
                 lines.Add(string.Format("start \"\" \"{0}\"", target));
                 lines.Add("set w=0");
                 lines.Add(":check");
-                lines.Add("timeout /t 1 /nobreak >nul");
+                lines.Add("ping -n 2 127.0.0.1 >nul");
                 lines.Add("set /a w+=1");
                 lines.Add(string.Format("if not exist \"{0}\" goto ok", pending));
                 lines.Add("if %w% lss 60 goto check");

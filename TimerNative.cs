@@ -44,6 +44,27 @@ namespace TimerApp {
                 if (state == 2 || state == 4 || state == 8) Bar().SetProgressValue(hwnd, done, total);
             } catch { }
         }
+        // ---------- The same file or folder under two paths (a junction, a mapped folder) ----------
+        [StructLayout(LayoutKind.Sequential)]
+        struct FileInfoByHandle { public uint Attr; public long Created, Accessed, Written; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+        [DllImport("kernel32.dll")] static extern bool GetFileInformationByHandle(IntPtr h, out FileInfoByHandle info);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        static string FileId(string path) {
+            // 0x80 read attributes, share read/write/delete, open existing, 0x02000000 backup semantics (folders too)
+            IntPtr h = CreateFile(path, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+            if (h == new IntPtr(-1)) return null;
+            try {
+                FileInfoByHandle i;
+                return GetFileInformationByHandle(h, out i) ? i.Volume + ":" + i.IndexHigh + ":" + i.IndexLow : null;
+            } finally { CloseHandle(h); }
+        }
+        public static bool SamePath(string a, string b) {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            if (string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
+            try { string x = FileId(a), y = FileId(b); return x != null && x == y; } catch { return false; }
+        }
         // Buttons in the taskbar preview of the window (pause / resume, +1 min, cancel)
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
         public static readonly uint TaskbarButtonCreated = RegisterWindowMessage("TaskbarButtonCreated");

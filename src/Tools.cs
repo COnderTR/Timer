@@ -316,8 +316,10 @@ namespace TimerApp
                     Log.Write("INFO", "UPDATE", "Download finished", new LD { { "bytes", new FileInfo(nw).Length }, { "ms", ms }, { "sha256", actual }, { "matches", actual == expected } });
                     if (actual != expected) throw new Exception(T("updBadHash"));
                     SaveToCache(nw, tag, actual);
+                    // Another Timer from the same file (in the tray, on another screen) keeps Timer.exe in use: close it first
+                    if (!CloseOtherTimers(target)) throw new Exception(T("closeTimerFirst"));
                     // Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
-                    string cmdFile = Path.Combine(Path.GetTempPath(), "timer_update.cmd");
+                    string cmdFile = Path.Combine(Path.GetTempPath(), "timer_update_" + Process.GetCurrentProcess().Id + ".cmd");
                     StartScript(cmdFile, Core.UpdateScriptLines(target, nw, tag, Process.GetCurrentProcess().Id));
                     Log.Write("INFO", "UPDATE", "Swap script started; Timer.exe is replaced after Timer closes", new LD { { "script", cmdFile }, { "target", target } });
                 }
@@ -693,8 +695,8 @@ namespace TimerApp
         // ============================================================
         public static bool IsInstalled()
         {
-            string here = Path.GetDirectoryName(ExePath).TrimEnd('\\');
-            return string.Equals(here, InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            // Native.SamePath: also when one path goes through a junction (C:\Users -> E:\Users)
+            return Native.SamePath(Path.GetDirectoryName(ExePath), InstallDir);
         }
 
         public static void NewShortcut(string path, string target, string icon = null)
@@ -736,6 +738,28 @@ namespace TimerApp
             }
         }
 
+        // Asks to close the other Timer windows that run from this exe. False if one is still open.
+        public bool CloseOtherTimers(string exe)
+        {
+            var others = OtherTimers(exe);
+            if (others.Count == 0) return true;
+            bool close = TestMode || AskYesNo(T("closeOthersQ"));
+            Log.Write("INFO", "UPDATE", "Other Timer windows from the same file", new LD { { "pids", others.Select(p => p.Id).ToList() }, { "close", close } });
+            if (!close) return false;
+            foreach (var p in others)
+            {
+                try { p.CloseMainWindow(); } catch { }
+                try
+                {
+                    if (!p.WaitForExit(8000) && (TestMode || AskYesNo(T("closeTimerForce"), MessageBoxIcon.Warning))) { p.Kill(); p.WaitForExit(5000); }
+                }
+                catch { }
+            }
+            bool ok = OtherTimers(exe).Count == 0;
+            Log.Write(ok ? "INFO" : "WARN", "UPDATE", ok ? "Other Timer windows closed" : "Another Timer window is still open");
+            return ok;
+        }
+
         public static List<Process> OtherTimers(string exe)
         {
             // Other running Timer windows started from this exe (not this one)
@@ -743,7 +767,7 @@ namespace TimerApp
             var list = new List<Process>();
             foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
             {
-                try { if (p.Id != me && string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) list.Add(p); } catch { }
+                try { if (p.Id != me && Native.SamePath(p.MainModule.FileName, exe)) list.Add(p); } catch { }
             }
             return list;
         }
@@ -754,7 +778,7 @@ namespace TimerApp
             Directory.CreateDirectory(InstallDir);
             string dst = Path.Combine(InstallDir, "Timer.exe");
             Log.Write("INFO", "INSTALL", "Installing", new LD { { "from", ExePath }, { "to", dst }, { "desktop_shortcut", desktop } });
-            bool other = !string.Equals(ExePath, dst, StringComparison.OrdinalIgnoreCase);
+            bool other = !Native.SamePath(ExePath, dst);
             if (other)
             {
                 var others = OtherTimers(dst);

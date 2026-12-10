@@ -14,7 +14,7 @@ function Test-True([bool]$Ok, [string]$Name) {
 }
 function Read-Text([string]$File) { if (Test-Path $File) { return ([IO.File]::ReadAllText($File)).Trim() } return '<missing>' }
 
-function Invoke-Case([string]$Name, [string]$Tag, [bool]$NewOpens) {
+function Invoke-Case([string]$Name, [string]$Tag, [bool]$NewOpens, [int]$LockSeconds = 0) {
     $base = $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP })
     $dir = Join-Path $base "timer-update-$Name"
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
@@ -30,7 +30,13 @@ function Invoke-Case([string]$Name, [string]$Tag, [bool]$NewOpens) {
     & $unit updatescript $target $new $Tag 999999 $file
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $file)) { throw 'UnitTests.exe could not write the update script' }
     Write-Host "---- $Name ($Tag)"
-    $p = Start-Process cmd.exe -ArgumentList "/c `"$file`"" -WindowStyle Hidden -PassThru
+    # Like Timer: no console window (timeout.exe would not wait there)
+    $lock = $null
+    if ($LockSeconds -gt 0) { $lock = [IO.File]::Open($target, 'Open', 'Read', 'Read') }
+    $psi = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"$file`""
+    $psi.CreateNoWindow = $true; $psi.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($psi)
+    if ($lock) { Start-Sleep -Seconds $LockSeconds; $lock.Close() }
     if (-not $p.WaitForExit(150000)) { $p.Kill(); Test-True $false "$($Name): script finished" }
     Start-Sleep -Milliseconds 500
     return @{ Target = (Read-Text $target); Old = (Read-Text "$target.old"); Pending = (Test-Path $pending); Failed = (Read-Text $failed); Script = (Test-Path $file) }
@@ -46,6 +52,10 @@ $r = Invoke-Case 'fails' '7.1' $false
 Test-True ($r.Target -like '*OLD*') 'new version does not open: old one comes back'
 Test-True ($r.Failed -eq '7.1') "new version does not open: timer.update-failed says 7.1 (got $($r.Failed))"
 Test-True (-not $r.Pending) 'new version does not open: pending file removed'
+
+$r = Invoke-Case 'busy' '7.1' $true 6
+Test-True ($r.Target -like '*NEW*') 'Timer.exe in use for a while: swapped when it is free'
+Test-True (-not $r.Pending -and $r.Failed -eq '<missing>') 'Timer.exe in use for a while: no going back'
 
 $r = Invoke-Case 'older' '6.2' $false
 Test-True ($r.Target -like '*NEW*') 'older version: swapped'

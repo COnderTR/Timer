@@ -14,6 +14,9 @@ namespace TimerApp {
             "- Added \"Follow the Windows theme\" (Settings > Appearance): light or dark changes with Windows\n" +
             "- Added: Setup offers to close an open Timer instead of stopping\n" +
             "- Fixed Timer 3.x settings asking for the Timer 6.0 detour: only the batch version (2.x) needs it\n" +
+            "- Fixed updates failing while another Timer window was open (in the tray or on another screen): Timer offers to close it\n" +
+            "- Fixed the update waiting too short when Timer.exe was still in use, and saying nothing when it gave up\n" +
+            "- Fixed Timer in a linked folder (junction) being taken for another copy\n" +
             "\n" +
             "WHAT'S NEW IN 9.1\n" +
             "- Added modern scroll bars (dark in the dark theme)\n" +

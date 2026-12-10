@@ -430,7 +430,23 @@ namespace TimerApp
             Log.Write("INFO", "APP", "Start times", bd);
             // An update to this version: it opened, so the update script does not go back
             string pending = Path.Combine(Root, "timer.update-pending");
-            if (File.Exists(pending)) { try { File.Delete(pending); } catch { } Log.Write("INFO", "UPDATE", "New version opened fine"); }
+            if (File.Exists(pending))
+            {
+                string want = "";
+                try { want = File.ReadAllText(pending).Trim(); File.Delete(pending); } catch { }
+                if (want == "" || want == Version) Log.Write("INFO", "UPDATE", "New version opened fine");
+                else Log.Write("WARN", "UPDATE", "Update did not happen: this is still the old version", new LD { { "wanted", want }, { "now", Version } });
+            }
+            // The update script could not put the new Timer.exe in place (it stayed in use)
+            string notDone = Path.Combine(Root, "timer.update-notdone");
+            if (File.Exists(notDone))
+            {
+                string want = "";
+                try { want = File.ReadAllText(notDone).Trim(); File.Delete(notDone); } catch { }
+                try { File.Delete(ExePath + ".new"); } catch { }
+                Log.Write("WARN", "UPDATE", "Update not done: Timer.exe stayed in use", new LD { { "wanted", want }, { "now", Version } });
+                if (want != Version) ShowInfo(TF("updNotDone", want));
+            }
             // The update to a newer version did not open, and the update script came back here
             string failed = Path.Combine(Root, "timer.update-failed");
             if (File.Exists(failed))
