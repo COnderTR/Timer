@@ -146,7 +146,7 @@ namespace TimerApp
         public Label lblUiSize, lblFont, lblFontSize;
         public Label lblLanguage, lblAccent, lblVolume, lblVolumeVal, lblMiniSize, lblOpacity, lblOpacityVal, lblMelody, lblWarn, lblSnooze, lblGoal;
         public ComboBox cmbLanguage, cmbAccent, cmbMiniSize, cmbMelody, cmbUiSize, cmbFont, cmbFontSize;
-        public CheckBox chkLid;
+        public CheckBox chkLid, chkAutoTheme;
         public CheckBox chkDark, chkGame, chkAwake, chkWake, chkUpdates, chkClickThrough, chkStartup, chkHotkeys, chkTop, chkRepeat, chkAskCancel, chkCloseTray;
         public TrackBar trkVolume, trkOpacity;
         public Button btnUpdate, btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions;
@@ -201,8 +201,59 @@ namespace TimerApp
             Invalidate(true);
             Log.Write("INFO", "UI", "Look changed", new LD { { "size_pct", (int)Math.Round(UiScale * 100) }, { "font", FontName == "" ? "default" : FontName }, { "font_pt", FontPt }, { "ms", sw.ElapsedMilliseconds } });
         }
+        // ---------- Buttons in the taskbar preview ----------
+        bool thumbsAdded;
+        IntPtr[] thumbIcons;
+        static IntPtr ThumbIcon(int kind, bool light)
+        {
+            // 0 pause, 1 play, 2 +1 min, 3 stop: simple shapes, dark on a light taskbar and white on a dark one
+            using (var bmp = new Bitmap(16, 16))
+            using (var g = Graphics.FromImage(bmp))
+            using (var br = new SolidBrush(light ? Color.FromArgb(30, 30, 30) : Color.White))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                if (kind == 0) { g.FillRectangle(br, 3, 2, 4, 12); g.FillRectangle(br, 9, 2, 4, 12); }
+                else if (kind == 1) g.FillPolygon(br, new[] { new PointF(4, 2), new PointF(14, 8), new PointF(4, 14) });
+                else if (kind == 2) { g.FillRectangle(br, 6.5f, 2, 3, 12); g.FillRectangle(br, 2, 6.5f, 12, 3); }
+                else g.FillRectangle(br, 3, 3, 10, 10);
+                return bmp.GetHicon();
+            }
+        }
+        public void UpdateThumbButtons(bool add = false)
+        {
+            if (!add && !thumbsAdded) return;
+            try
+            {
+                if (thumbIcons == null)
+                {
+                    object v = null;
+                    try { v = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0); } catch { }
+                    bool light = v is int && (int)v == 1;
+                    thumbIcons = new[] { ThumbIcon(0, light), ThumbIcon(1, light), ThumbIcon(2, light), ThumbIcon(3, light) };
+                }
+                bool running = State != "idle";
+                string mode = running ? RunMode : "";
+                bool canPause = running && (mode == "COUNTDOWN" || mode == "POMODORO" || mode == "STOPWATCH");
+                bool canAdd = running && (mode == "COUNTDOWN" || mode == "POMODORO");
+                bool ok = Native.ThumbButtons(Handle, add,
+                    new[] { State == "paused" ? thumbIcons[1] : thumbIcons[0], thumbIcons[2], thumbIcons[3] },
+                    new[] { State == "paused" ? T("resume") : T("pause"), T("addMin"), mode == "STOPWATCH" ? T("stop") : T("cancel") },
+                    new[] { canPause, canAdd, running }, new[] { true, true, true });
+                if (add) { thumbsAdded = ok; Log.Write("DEBUG", "UI", "Taskbar preview buttons added", new LD { { "ok", ok } }); }
+            }
+            catch (Exception e) { Log.Write("WARN", "UI", "Taskbar preview buttons failed", Log.Error(e)); }
+        }
+
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == (int)Native.TaskbarButtonCreated && Native.TaskbarButtonCreated != 0) UpdateThumbButtons(true);
+            if (m.Msg == 0x0111 && ((m.WParam.ToInt64() >> 16) & 0xFFFF) == 0x1800)   // WM_COMMAND from a preview button
+            {
+                int id = (int)(m.WParam.ToInt64() & 0xFFFF);
+                Log.Write("INFO", "UI", "Taskbar preview button", new LD { { "button", id == 1 ? "pause" : id == 2 ? "add minute" : "cancel" } });
+                if (id == 1) SwitchPause(); else if (id == 2) AddTimerTime(60); else if (id == 3) StopTimer();
+                return;
+            }
             if (m.Msg == 0x0214 && WindowState == FormWindowState.Normal)   // WM_SIZING: keep the window's shape
                 try { Native.KeepAspect(ref m, (double)BaseH / BaseW, Width - ClientSize.Width, Height - ClientSize.Height); } catch { }
             base.WndProc(ref m);
@@ -660,7 +711,7 @@ namespace TimerApp
             foreach (var c in new[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray }) c.AutoEllipsis = true;
             foreach (var c in new[] { lblWarn, lblSnooze, lblGoal }) c.AutoEllipsis = true;
             grpAlerts.Controls.AddRange(new Control[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray, lblWarn, nudWarn, lblSnooze, nudSnooze, lblGoal, nudGoal });
-            grpLook = C<GroupBox>(10, 1088, 455, 126, "");
+            grpLook = C<GroupBox>(10, 1088, 455, 152, "");
             lblUiSize = C<Label>(12, 26, 110, 20, "");
             cmbUiSize = C<ComboBox>(125, 23, 180, 24);
             cmbUiSize.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -672,7 +723,9 @@ namespace TimerApp
             cmbFontSize.DropDownStyle = ComboBoxStyle.DropDownList;
             foreach (int pt in FontSizes) cmbFontSize.Items.Add(pt + " pt");
             foreach (var l in new[] { lblUiSize, lblFont, lblFontSize }) l.AutoEllipsis = true;
-            grpLook.Controls.AddRange(new Control[] { lblUiSize, cmbUiSize, lblFont, cmbFont, lblFontSize, cmbFontSize });
+            chkAutoTheme = C<Toggle>(12, 116, 430, 22, "");
+            chkAutoTheme.AutoEllipsis = true;
+            grpLook.Controls.AddRange(new Control[] { lblUiSize, cmbUiSize, lblFont, cmbFont, lblFontSize, cmbFontSize, chkAutoTheme });
             tabTools.Controls.AddRange(new Control[] { grpSettings, grpMini, grpMore, grpAlerts, grpLook });
         }
 
@@ -957,6 +1010,7 @@ namespace TimerApp
             lblKeys.Text = T("keys") + "\n" + T("keysTime");
             btnAddMin.Text = T("addMin");
             grpAlerts.Text = T("grpAlerts"); chkTop.Text = T("chkTop"); chkRepeat.Text = T("chkRepeat");
+            chkAutoTheme.Text = T("chkAutoTheme");
             grpLook.Text = T("grpLook"); lblUiSize.Text = T("uiSize"); lblFont.Text = T("fontName"); lblFontSize.Text = T("fontSize");
             tips.SetToolTip(cmbUiSize, T("uiSizeTip")); tips.SetToolTip(lblUiSize, T("uiSizeTip"));
             SetComboItems(cmbUiSize, UiScales.Select(k => (int)Math.Round(k * 100) + "%"), 2);

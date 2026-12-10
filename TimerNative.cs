@@ -13,6 +13,21 @@ namespace TimerApp {
         void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fullscreen);
         void SetProgressValue(IntPtr hwnd, ulong completed, ulong total);
         void SetProgressState(IntPtr hwnd, int state);
+        void RegisterTab(IntPtr hwndTab, IntPtr hwndMDI);
+        void UnregisterTab(IntPtr hwndTab);
+        void SetTabOrder(IntPtr hwndTab, IntPtr hwndInsertBefore);
+        void SetTabActive(IntPtr hwndTab, IntPtr hwndMDI, uint reserved);
+        void ThumbBarAddButtons(IntPtr hwnd, uint count, [MarshalAs(UnmanagedType.LPArray)] ThumbButton[] buttons);
+        void ThumbBarUpdateButtons(IntPtr hwnd, uint count, [MarshalAs(UnmanagedType.LPArray)] ThumbButton[] buttons);
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ThumbButton {
+        public int Mask;        // 2 icon, 4 tooltip, 8 flags
+        public uint Id;
+        public uint Bitmap;
+        public IntPtr Icon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Tip;
+        public int Flags;       // 0 enabled, 1 disabled, 8 hidden
     }
     [ComImport, Guid("56fdf344-fd6d-11d0-958a-006097c9a090"), ClassInterface(ClassInterfaceType.None)]
     class TaskbarListClass { }
@@ -28,6 +43,19 @@ namespace TimerApp {
                 Bar().SetProgressState(hwnd, state);
                 if (state == 2 || state == 4 || state == 8) Bar().SetProgressValue(hwnd, done, total);
             } catch { }
+        }
+        // Buttons in the taskbar preview of the window (pause / resume, +1 min, cancel)
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
+        public static readonly uint TaskbarButtonCreated = RegisterWindowMessage("TaskbarButtonCreated");
+        public static bool ThumbButtons(IntPtr hwnd, bool add, IntPtr[] icons, string[] tips, bool[] enabled, bool[] visible) {
+            try {
+                var b = new ThumbButton[icons.Length];
+                for (int i = 0; i < b.Length; i++)
+                    b[i] = new ThumbButton { Mask = 2 | 4 | 8, Id = (uint)(i + 1), Icon = icons[i], Tip = tips[i], Flags = (enabled[i] ? 0 : 1) | (visible[i] ? 0 : 8) };
+                if (add) Bar().ThumbBarAddButtons(hwnd, (uint)b.Length, b);
+                else Bar().ThumbBarUpdateButtons(hwnd, (uint)b.Length, b);
+                return true;
+            } catch { return false; }
         }
         [DllImport("user32.dll")]
         public static extern bool SetProcessDPIAware();

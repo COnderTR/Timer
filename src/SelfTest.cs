@@ -304,6 +304,41 @@ namespace TimerApp
                             }
                         }
                         f.chkDark.Checked = wasDark; f.tabs.SelectedIndex = 0; } },
+                new Step { Name = "other versions",
+                    Do = () => {
+                        // What the window shows for an older, a batch and this version
+                        var asset = new OrderedDict { { "name", "Timer.exe" }, { "size", 470000 }, { "digest", "sha256:00" } };
+                        Func<string, object, IDictionary<string, object>> rel = (tag, a) => new OrderedDict { { "tag_name", "v" + tag }, { "name", "Timer " + tag },
+                            { "published_at", "2026-12-08T00:00:00Z" }, { "body", "- Added something" }, { "assets", new List<object> { a } } };
+                        string d81 = f.VersionDetails(rel("8.1", asset), "9.2", false);
+                        string d23 = f.VersionDetails(rel("2.3", new OrderedDict { { "name", "Timer-2.3.zip" }, { "size", 6000 } }), "9.2", false);
+                        string dNow = f.VersionDetails(rel(MainForm.Version, asset), MainForm.Version, false);
+                        Assert(d81.Contains(f.T("verKind_psexe")) && d81.Contains(f.T("verUpdBack")) && d81.Contains(f.TF("verNotes", "8.1")), "details of 8.1", new LD { { "text", d81 } });
+                        Assert(d23.Contains(f.T("verKind_batch")) && d23.Contains(f.T("verVia60")) && !MainForm.HasExe(rel("2.3", new OrderedDict { { "name", "Timer-2.3.zip" } })), "details of the batch version", new LD { { "text", d23 } });
+                        Assert(dNow.Contains(f.T("verNowTag")) && dNow.Contains(f.T("verReinstall")), "details of the version in use", new LD { { "text", dNow } });
+                        // Saved copies: this exe is listed when GitHub cannot be reached
+                        f.SaveToCache(MainForm.ExePath, MainForm.Version, MainForm.FileSha256(MainForm.ExePath));
+                        Assert(f.CachedReleases().Any(r => Json.Str(r, "tag_name") == "v" + MainForm.Version), "saved copy listed for offline use");
+                        // Back from an older version: what it did not know comes back
+                        f.SaveSettings(); f.SaveProfiles();
+                        File.Copy(MainForm.SettingsFile, Path.Combine(MainForm.VersionsDir, "settings-before.json"), true);
+                        File.Copy(MainForm.ProfileFile, Path.Combine(MainForm.VersionsDir, "profiles-before.json"), true);
+                        File.WriteAllText(MainForm.SwitchFile, "{\"from\":\"" + MainForm.Version + "\",\"to\":\"8.1\",\"at\":\"2026-12-10T10:00:00\",\"startup\":false}");
+                        var older = MainForm.ReadSettingsFile(MainForm.SettingsFile);
+                        older.Remove("uiSize"); older.Remove("autoTheme"); older["mode"] = "CLOCK";   // what 8.1 would leave
+                        File.WriteAllText(MainForm.SettingsFile, Json.Write(older));
+                        f.ComeBackFromOlder();
+                        var back = MainForm.ReadSettingsFile(MainForm.SettingsFile);
+                        Assert(back != null && Json.Get(back, "uiSize") != null && Json.Get(back, "autoTheme") != null && Json.Str(back, "mode") == "CLOCK" && !File.Exists(MainForm.SwitchFile),
+                            "settings the older version did not know come back", new LD { { "back", f.BackCount }, { "from", f.BackFrom } });
+                        f.UseSettings(MainForm.ReadSettingsFile(MainForm.SettingsFile));
+                        // Taskbar preview buttons and the Windows theme do not break anything
+                        f.UpdateThumbButtons();
+                        f.chkAutoTheme.Checked = true;
+                        Assert(f.chkDark.Checked == MainForm.WindowsIsDark(), "theme follows Windows");
+                        f.chkAutoTheme.Checked = false;
+                        string lid = Native.ReadLid();
+                        Log.Write("INFO", "TEST", "Lid setting of this PC", new LD { { "lid", lid }, { "has_lid", Native.HasLid() } }); } },
                 new Step { Name = "window size and font",
                     Do = () => {
                         float pt = f.lblTime.Font.SizeInPoints;

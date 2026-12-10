@@ -432,7 +432,7 @@ namespace TimerApp
                 { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled }, { "oldDataAsked", OldDataAsked },
                 { "top", chkTop.Checked }, { "repeatAlarm", chkRepeat.Checked }, { "warnMin", (int)nudWarn.Value }, { "snoozeMin", (int)nudSnooze.Value },
                 { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value },
-                { "uiSize", (int)Math.Round(UiScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore } };
+                { "uiSize", (int)Math.Round(UiScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore }, { "autoTheme", chkAutoTheme.Checked } };
         }
 
         static OrderedDict FlatSettings(OrderedDict o)
@@ -532,6 +532,7 @@ namespace TimerApp
                 if (v >= 0 && v <= 2) cmbMiniSize.SelectedIndex = v;
                 if (Has(o, "miniOpacity")) trkOpacity.Value = Math.Max(40, Math.Min(100, Json.Int(o, "miniOpacity")));
                 if (Has(o, "lid")) chkLid.Checked = Json.Bool(o, "lid");
+                if (Has(o, "autoTheme")) chkAutoTheme.Checked = Json.Bool(o, "autoTheme");
                 if (Has(o, "lidRestore")) LidRestore = Json.Str(o, "lidRestore");
                 if (LidRestore != "" && State == "idle") SetLid(false);   // Timer was closed while the lid setting was changed
                 {
@@ -656,6 +657,7 @@ namespace TimerApp
             menuCancel.Enabled = running;
             miniCancel.Enabled = running;
             SetStartStyle();
+            UpdateThumbButtons();
         }
 
         public string LidRestore = "";   // the lid action before Timer changed it ("scheme|ac|dc"), put back when the timer ends

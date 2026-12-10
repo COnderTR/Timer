@@ -455,11 +455,11 @@ namespace TimerApp
         //  Other versions: saved copies, settings for the way back
         // ============================================================
         public static string VersionsDir { get { return Path.Combine(Root, "versions"); } }
-        static string SwitchFile { get { return Path.Combine(VersionsDir, "switch.json"); } }
+        public static string SwitchFile { get { return Path.Combine(VersionsDir, "switch.json"); } }
         static string CacheFile(string tag) { return Path.Combine(VersionsDir, "Timer-" + tag + ".exe"); }
 
         // Every checked download stays in "versions", so going back and forth needs no download (and works offline)
-        void SaveToCache(string file, string tag, string sha)
+        public void SaveToCache(string file, string tag, string sha)
         {
             try
             {
@@ -474,7 +474,7 @@ namespace TimerApp
 
         // Before another version takes over: keep this version (exe and settings) for the way back,
         // and set "Start with Windows" and the Windows apps entry for what that version can do
-        void PrepareSwitch(string tag)
+        public void PrepareSwitch(string tag)
         {
             System.Version t = Core.ParseVersion(tag), c = Core.ParseVersion(Version);
             if (t == null || c == null || t == c) return;
@@ -507,7 +507,7 @@ namespace TimerApp
         // Back from an older version: what it did not know comes back (called before settings and profiles are read)
         public string BackFrom = "";
         public int BackCount;
-        void ComeBackFromOlder()
+        public void ComeBackFromOlder()
         {
             if (!File.Exists(SwitchFile)) return;
             try
@@ -550,7 +550,7 @@ namespace TimerApp
         }
 
         // The text beside the list of versions: what it is, what happens, what is new in it
-        string VersionDetails(IDictionary<string, object> rel, string newest, bool offline)
+        public string VersionDetails(IDictionary<string, object> rel, string newest, bool offline)
         {
             string tag = TagOf(rel);
             var v = Core.ParseVersion(tag);
@@ -620,7 +620,7 @@ namespace TimerApp
         }
 
         // The versions saved in "versions" (used when GitHub cannot be reached)
-        List<IDictionary<string, object>> CachedReleases()
+        public List<IDictionary<string, object>> CachedReleases()
         {
             var list = new List<IDictionary<string, object>>();
             try
@@ -758,6 +758,19 @@ namespace TimerApp
             if (other)
             {
                 var others = OtherTimers(dst);
+                if (others.Count > 0 && !TestMode)
+                {
+                    // Offer to close it (its own window asks first if a timer runs in it)
+                    bool close = MessageBox.Show(t("closeTimerQ"), "Timer", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+                    Log.Write("INFO", "INSTALL", "Installed Timer is open", new LD { { "pids", others.Select(p => p.Id).ToList() }, { "close", close } });
+                    if (close)
+                        foreach (var p in others)
+                        {
+                            try { p.CloseMainWindow(); } catch { }
+                            try { if (!p.WaitForExit(10000)) { if (MessageBox.Show(t("closeTimerForce"), "Timer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) { p.Kill(); p.WaitForExit(5000); } } } catch { }
+                        }
+                    others = OtherTimers(dst);
+                }
                 if (others.Count > 0)
                 {
                     Log.Write("WARN", "INSTALL", "Installed Timer is open, install stopped", new LD { { "pids", others.Select(p => p.Id).ToList() } });

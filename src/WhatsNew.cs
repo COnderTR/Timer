@@ -10,6 +10,9 @@ namespace TimerApp {
             "- Added copies of the versions you used: switching back and forth needs no download and works offline\n" +
             "- Added: settings an older version does not know come back when you return to a newer one\n" +
             "- Added: Start with Windows, the shortcuts and Windows apps follow the version in use\n" +
+            "- Added buttons in the taskbar preview: pause / resume, +1 minute and cancel\n" +
+            "- Added \"Follow the Windows theme\" (Settings > Appearance): light or dark changes with Windows\n" +
+            "- Added: Setup offers to close an open Timer instead of stopping\n" +
             "- Fixed Timer 3.x settings asking for the Timer 6.0 detour: only the batch version (2.x) needs it\n" +
             "\n" +
             "WHAT'S NEW IN 9.1\n" +

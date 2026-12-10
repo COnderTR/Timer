@@ -150,7 +150,15 @@ namespace TimerApp
                 if (Loading) return;
                 Dark = chkDark.Checked;
                 SetTheme();
+                // Chosen by hand: no longer follows Windows
+                if (!followingWindows && chkAutoTheme.Checked) { Loading = true; chkAutoTheme.Checked = false; Loading = false; }
                 SaveSettings();
+            };
+            chkAutoTheme.CheckedChanged += (s, e) => { if (!Loading) { FollowWindowsTheme("setting"); RequestSave(); } };
+            // Windows switched between light and dark: follow it (Settings > Appearance)
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) =>
+            {
+                if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) try { BeginInvoke((Action)(() => FollowWindowsTheme("windows"))); } catch { }
             };
 
             btnStart.EnabledChanged += (s, e) => SetStartStyle();
@@ -375,6 +383,23 @@ namespace TimerApp
             Boot["settings_ms"] = BootWatch.ElapsedMilliseconds;
         }
 
+        bool followingWindows;
+        public static bool WindowsIsDark()
+        {
+            object light = null;
+            try { light = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", null); } catch { }
+            return light != null && Convert.ToInt32(light) == 0;
+        }
+        public void FollowWindowsTheme(string why)
+        {
+            if (!chkAutoTheme.Checked) return;
+            bool dark = WindowsIsDark();
+            if (dark == chkDark.Checked) return;
+            Log.Write("INFO", "SETTINGS", "Theme follows Windows", new LD { { "dark", dark }, { "why", why } });
+            followingWindows = true;
+            try { chkDark.Checked = dark; } finally { followingWindows = false; }
+        }
+
         public string ChooseLanguage(IDictionary<string, object> saved)
         {
             string langCode = "en";
@@ -396,6 +421,7 @@ namespace TimerApp
         void OnShown(object sender, EventArgs e)
         {
             Boot["shown_ms"] = BootWatch.ElapsedMilliseconds;
+            FollowWindowsTheme("start");
             Log.Write("INFO", "UI", "Window shown", new LD {
                 { "startup_ms", (int)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds },
                 { "pos", Left + "," + Top }, { "size", Width + "x" + Height }, { "profiles", Profiles.Count } });
