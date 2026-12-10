@@ -304,6 +304,31 @@ namespace TimerApp
                             }
                         }
                         f.chkDark.Checked = wasDark; f.tabs.SelectedIndex = 0; } },
+                new Step { Name = "window size and font",
+                    Do = () => {
+                        float pt = f.lblTime.Font.SizeInPoints;
+                        f.cmbUiSize.SelectedIndex = Array.IndexOf(MainForm.UiScales, 1.25f);
+                        f.cmbFont.SelectedIndex = Math.Max(0, f.cmbFont.Items.IndexOf("Arial"));
+                        f.cmbFontSize.SelectedIndex = Array.IndexOf(MainForm.FontSizes, 10);
+                        int want = (int)Math.Round(MainForm.BaseDpi * 1.25 * MainForm.BaseW);
+                        Assert(Math.Abs(f.ClientSize.Width - want) <= 1, "window grows with the size", new LD { { "width", f.ClientSize.Width }, { "want", want } });
+                        Assert(f.lblTime.Font.SizeInPoints > pt * 1.3, "text grows with the window and the text size", new LD { { "before", pt }, { "after", f.lblTime.Font.SizeInPoints }, { "font", f.lblTime.Font.Name } });
+                        Assert(f.btnStart.Right <= f.ClientSize.Width && f.btnStart.Width > 0, "Start button still in the window");
+                        foreach (int i in new[] { 0, 4 })
+                        {
+                            f.tabs.SelectedIndex = i; f.Refresh();
+                            using (var bmp = new Bitmap(f.Width, f.Height))
+                            {
+                                f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+                                bmp.Save(Path.Combine(MainForm.Root, string.Format("shot-big-{0}.png", i)), ImageFormat.Png);
+                            }
+                        }
+                        f.cmbUiSize.SelectedIndex = Array.IndexOf(MainForm.UiScales, 1f);
+                        f.cmbFont.SelectedIndex = 0;
+                        f.cmbFontSize.SelectedIndex = Array.IndexOf(MainForm.FontSizes, 9);
+                        f.tabs.SelectedIndex = 0;
+                        Assert(Math.Abs(f.ClientSize.Width - (int)Math.Round(MainForm.BaseDpi * MainForm.BaseW)) <= 1 && Math.Abs(f.lblTime.Font.SizeInPoints - pt) < 0.1, "back to the normal size",
+                            new LD { { "width", f.ClientSize.Width }, { "pt", f.lblTime.Font.SizeInPoints } }); } },
                 new Step { Name = "clean-up after closing",
                     Do = () => {
                         string d = Path.Combine(MainForm.Root, "cleanup-test");

@@ -83,6 +83,25 @@ namespace TimerApp
             chkGame.CheckedChanged += (s, e) => RequestSave();
             chkAwake.CheckedChanged += (s, e) => { if (!Loading) { SetKeepAwake(State != "idle"); RequestSave(); } };
             chkWake.CheckedChanged += (s, e) => { if (!Loading) { UpdateWakeTimer(); RequestSave(); } };
+            chkLid.CheckedChanged += (s, e) => { if (!Loading) { SetKeepAwake(State != "idle"); RequestSave(); } };
+            EventHandler look = (s, e) =>
+            {
+                if (Loading || cmbUiSize.SelectedIndex < 0 || cmbFont.SelectedIndex < 0 || cmbFontSize.SelectedIndex < 0) return;
+                ApplyLook(UiScales[cmbUiSize.SelectedIndex], cmbFont.SelectedIndex == 0 ? "" : (string)cmbFont.SelectedItem, FontSizes[cmbFontSize.SelectedIndex]);
+                RequestSave();
+            };
+            cmbUiSize.SelectedIndexChanged += look; cmbFont.SelectedIndexChanged += look; cmbFontSize.SelectedIndexChanged += look;
+            // Dragging the border: the window keeps its shape, and on release everything grows or shrinks to fit
+            ResizeEnd += (s, e) =>
+            {
+                if (WindowState != FormWindowState.Normal || ClientSize == new Size(S(BaseW), S(BaseH))) return;
+                float want = ClientSize.Width / (BaseDpi * BaseW);
+                int best = 0;
+                for (int i = 1; i < UiScales.Length; i++) if (Math.Abs(UiScales[i] - want) < Math.Abs(UiScales[best] - want)) best = i;
+                Log.Write("INFO", "UI", "Window border dragged", new LD { { "width", ClientSize.Width }, { "wanted_pct", (int)Math.Round(want * 100) }, { "size_pct", (int)Math.Round(UiScales[best] * 100) } });
+                if (cmbUiSize.SelectedIndex != best) cmbUiSize.SelectedIndex = best;   // applies it
+                else ApplyLook(UiScale, FontName, FontPt);                              // back to the exact size
+            };
             trkVolume.ValueChanged += (s, e) =>
             {
                 lblVolumeVal.Text = trkVolume.Value + "%";
@@ -258,7 +277,7 @@ namespace TimerApp
 
         void OnClosing(object sender, FormClosingEventArgs e)
         {
-            if (Deleted) { WriteExitLog(e.CloseReason.ToString()); tray.Visible = false; tray.Dispose(); return; }
+            if (Deleted) { if (LidRestore != "") SetLid(false); WriteExitLog(e.CloseReason.ToString()); tray.Visible = false; tray.Dispose(); return; }
             // Settings > Close button keeps Timer in the tray (Exit in the tray menu still closes it)
             if (chkCloseTray.Checked && ExitReason == "" && e.CloseReason == CloseReason.UserClosing)
             {

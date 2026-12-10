@@ -42,7 +42,7 @@ namespace TimerApp
         public static readonly string InstallDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Timer");
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CanOnderTimer";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        public static string Version = "9.1";
+        public static string Version = "9.2";
         public static string VersionDate = "09/12/2026";
         public static readonly string[] ModeKeys = { "COUNTDOWN", "CLOCK", "POMODORO", "STOPWATCH", "PROCESS", "PSTART", "IDLE", "NETIDLE" };
         static readonly int[][] Accents = {
@@ -51,6 +51,35 @@ namespace TimerApp
         static readonly string[] AccentKeys = { "acTeal", "acBlue", "acGreen", "acOrange", "acPink", "acPurple" };
 
         public static float DpiScale = 1f;
+        // Window size (Settings > Appearance or dragging the border) and font: DpiScale = BaseDpi * UiScale
+        public static float BaseDpi = 1f, UiScale = 1f, FontPt = 9f;
+        public static string FontName = "";
+        public const int BaseW = 490, BaseH = 654;
+        public static readonly float[] UiScales = { 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f };
+        public static readonly int[] FontSizes = { 8, 9, 10, 11, 12 };
+        static readonly Dictionary<Font, Tuple<string, float, FontStyle>> FontSpecs = new Dictionary<Font, Tuple<string, float, FontStyle>>();
+
+        // A font of the main window: the chosen font (Consolas stays for lists of numbers), grown with the window and the font size
+        public static Font UF(string family, float size, FontStyle style = FontStyle.Regular)
+        {
+            bool mono = family == "Consolas";
+            string fam = family;
+            FontStyle st = style;
+            if (!mono && FontName != "")
+            {
+                if (family.EndsWith(" Semibold")) st |= FontStyle.Bold;
+                fam = FontName;
+            }
+            var f = new Font(fam, Math.Max(5f, size * UiScale * FontPt / 9f), st);
+            lock (FontSpecs) FontSpecs[f] = Tuple.Create(family, size, style);
+            return f;
+        }
+        static Font ReFont(Font f)
+        {
+            Tuple<string, float, FontStyle> sp;
+            lock (FontSpecs) if (f == null || !FontSpecs.TryGetValue(f, out sp)) return f;
+            return UF(sp.Item1, sp.Item2, sp.Item3);
+        }
         public static Icon AppIcon;
         public static bool TestMode;          // self-test on GitHub: no questions, no message boxes
         public static Stopwatch BootWatch = Stopwatch.StartNew();
@@ -113,9 +142,11 @@ namespace TimerApp
 
         public Button btnAbort, btnRestore, btnFolder, btnDelete, btnInstall;
         public List<Label> ToolHelp = new List<Label>();
-        public GroupBox grpSettings, grpMini, grpMore, grpAlerts;
+        public GroupBox grpSettings, grpMini, grpMore, grpAlerts, grpLook;
+        public Label lblUiSize, lblFont, lblFontSize;
         public Label lblLanguage, lblAccent, lblVolume, lblVolumeVal, lblMiniSize, lblOpacity, lblOpacityVal, lblMelody, lblWarn, lblSnooze, lblGoal;
-        public ComboBox cmbLanguage, cmbAccent, cmbMiniSize, cmbMelody;
+        public ComboBox cmbLanguage, cmbAccent, cmbMiniSize, cmbMelody, cmbUiSize, cmbFont, cmbFontSize;
+        public CheckBox chkLid;
         public CheckBox chkDark, chkGame, chkAwake, chkWake, chkUpdates, chkClickThrough, chkStartup, chkHotkeys, chkTop, chkRepeat, chkAskCancel, chkCloseTray;
         public TrackBar trkVolume, trkOpacity;
         public Button btnUpdate, btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions;
@@ -138,6 +169,63 @@ namespace TimerApp
         // ============================================================
         public static int S(double v) { return (int)Math.Round(v * DpiScale); }
 
+        // Changes the window size and the font of everything at once (Settings > Appearance, or dragging the border)
+        public void ApplyLook(float scale, string font, float pt)
+        {
+            scale = Math.Max(UiScales[0], Math.Min(UiScales[UiScales.Length - 1], scale));
+            if (Math.Abs(scale - UiScale) < 0.001f && font == FontName && Math.Abs(pt - FontPt) < 0.001f)
+            {
+                ClientSize = new Size(S(BaseW), S(BaseH));
+                return;
+            }
+            float ratio = scale / UiScale;
+            var sw = Stopwatch.StartNew();
+            UiScale = scale; FontName = font; FontPt = pt;
+            DpiScale = BaseDpi * UiScale;
+            SuspendLayout();
+            Font = ReFont(Font);
+            ReFontAll(this);
+            HeadFont = ReFont(HeadFont); GroupFont = ReFont(GroupFont);
+            NavFont = ReFont(NavFont); NavFontOn = ReFont(NavFontOn);
+            foreach (var b in NavButtons) b.Font = b.Checked ? NavFontOn : NavFont;
+            if (Math.Abs(ratio - 1) > 0.001f)
+            {
+                foreach (TabPage tp in tabs.TabPages) tp.AutoScrollPosition = Point.Empty;   // scale from the top of each page
+                foreach (Control c in Controls) c.Scale(new SizeF(ratio, ratio));
+                foreach (var lv in AllControls(this).OfType<ListView>())
+                    foreach (ColumnHeader h in lv.Columns) h.Width = (int)Math.Round(h.Width * ratio);
+            }
+            ClientSize = new Size(S(BaseW), S(BaseH));
+            ResumeLayout(true);
+            SetPagesBounds();
+            Invalidate(true);
+            Log.Write("INFO", "UI", "Look changed", new LD { { "size_pct", (int)Math.Round(UiScale * 100) }, { "font", FontName == "" ? "default" : FontName }, { "font_pt", FontPt }, { "ms", sw.ElapsedMilliseconds } });
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0214 && WindowState == FormWindowState.Normal)   // WM_SIZING: keep the window's shape
+                try { Native.KeepAspect(ref m, (double)BaseH / BaseW, Width - ClientSize.Width, Height - ClientSize.Height); } catch { }
+            base.WndProc(ref m);
+        }
+
+        static IEnumerable<Control> AllControls(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                yield return c;
+                foreach (var d in AllControls(c)) yield return d;
+            }
+        }
+        static void ReFontAll(Control root)
+        {
+            foreach (Control c in root.Controls)
+            {
+                // A font of its own (not the one it takes from its parent)
+                if (c.Parent != null && !ReferenceEquals(c.Font, c.Parent.Font)) c.Font = ReFont(c.Font);
+                ReFontAll(c);
+            }
+        }
+
         public static T C<T>(int x, int y, int w, int h, string text = null) where T : Control, new()
         {
             var c = new T();
@@ -146,7 +234,7 @@ namespace TimerApp
             return c;
         }
 
-        static readonly Font HeadFont = new Font("Segoe UI Semibold", 8.25f);
+        static Font HeadFont = UF("Segoe UI Semibold", 8.25f);
 
         void ModernList(ListView lv)
         {
@@ -212,7 +300,7 @@ namespace TimerApp
             f.AutoScaleMode = AutoScaleMode.None;
             f.ClientSize = new Size(S(w), S(h));
             f.Icon = AppIcon;
-            f.Font = new Font("Segoe UI", 9);
+            f.Font = UF("Segoe UI", 9);
             return f;
         }
 
@@ -223,15 +311,15 @@ namespace TimerApp
         {
             Text = "Timer " + Version + " by CanOnder";
             AutoScaleMode = AutoScaleMode.None;   // sizes are scaled by S
-            ClientSize = new Size(S(490), S(654));
-            FormBorderStyle = FormBorderStyle.FixedSingle;
+            ClientSize = new Size(S(BaseW), S(BaseH));
+            FormBorderStyle = FormBorderStyle.Sizable;   // dragging the border makes everything bigger or smaller
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             Icon = AppIcon;
-            Font = new Font("Segoe UI", 9);
+            Font = UF("Segoe UI", 9);
             KeyPreview = true;
             tips = new ToolTip { AutoPopDelay = 15000 };
-            GroupFont = new Font("Segoe UI Semibold", 7.5f);
+            GroupFont = UF("Segoe UI Semibold", 7.5f);
 
             BuildPages();
             BuildTimerTab();
@@ -244,7 +332,7 @@ namespace TimerApp
             picAbout.SizeMode = PictureBoxSizeMode.Zoom;
             try { picAbout.Image = new Icon(AppIcon, S(48), S(48)).ToBitmap(); } catch { }
             lblAboutName = C<Label>(72, 6, 250, 34, "Timer");
-            lblAboutName.Font = new Font("Segoe UI Semibold", 18);
+            lblAboutName.Font = UF("Segoe UI Semibold", 18);
             lblAboutVer = C<Label>(74, 40, 250, 20, Version + "  by CanOnder");
             lnkSite = C<LinkLabel>(280, 40, 185, 20, "condertr.github.io/Timer");
             lnkSite.TextAlign = ContentAlignment.MiddleRight;
@@ -276,8 +364,8 @@ namespace TimerApp
             tabs.SizeMode = TabSizeMode.Fixed;
             nav = new TableLayoutPanel { Dock = DockStyle.Top, Height = S(42), RowCount = 1, ColumnCount = tabs.TabPages.Count };
             nav.Padding = new Padding(S(6), S(5), S(6), S(3));
-            NavFont = new Font("Segoe UI", 8.75f);
-            NavFontOn = new Font("Segoe UI Semibold", 8.75f);
+            NavFont = UF("Segoe UI", 8.75f);
+            NavFontOn = UF("Segoe UI Semibold", 8.75f);
             for (int i = 0; i < tabs.TabPages.Count; i++)
             {
                 nav.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / tabs.TabPages.Count));
@@ -302,7 +390,7 @@ namespace TimerApp
         void BuildTimerTab()
         {
             lblTime = C<Label>(10, 0, 455, 64, "00:00");
-            lblTime.Font = new Font("Segoe UI Semibold", 36);
+            lblTime.Font = UF("Segoe UI Semibold", 36);
             lblTime.TextAlign = ContentAlignment.MiddleCenter;
             btnMini = C<RoundButton>(405, 6, 60, 24, "Mini");
             btnAddMin = C<RoundButton>(10, 6, 60, 24, "+1");
@@ -361,7 +449,7 @@ namespace TimerApp
 
             pnlStopwatch = C<Panel>(8, 52, 440, 96);
             lstLaps = C<ListBox>(5, 2, 430, 92);
-            lstLaps.Font = new Font("Consolas", 9.5f);
+            lstLaps.Font = UF("Consolas", 9.5f);
             lstLaps.IntegralHeight = false;
             lstLaps.Visible = false;
             lblLapHint = C<Label>(5, 8, 430, 40, "");
@@ -408,7 +496,7 @@ namespace TimerApp
             btnPause = C<RoundButton>(125, 432, 110, 44, "");
             btnLap = C<RoundButton>(240, 432, 110, 44, "");
             btnCancel = C<RoundButton>(355, 432, 110, 44, "");
-            btnStart.Font = new Font("Segoe UI", 10, FontStyle.Bold);
+            btnStart.Font = UF("Segoe UI", 10, FontStyle.Bold);
             foreach (var b in new[] { btnStart, btnPause, btnLap, btnCancel, btnHelper, btnSaveProfile, btnDelProfile, btnProcRefresh }) b.AutoEllipsis = true;
             lblKeys = C<Label>(10, 486, 455, 60, "");
 
@@ -442,7 +530,7 @@ namespace TimerApp
             cmbPeriod = C<ComboBox>(95, 11, 180, 24);
             cmbPeriod.DropDownStyle = ComboBoxStyle.DropDownList;
             lblStreak = C<Label>(280, 14, 185, 20, "");
-            lblStreak.Font = new Font("Segoe UI", 8.5f);
+            lblStreak.Font = UF("Segoe UI", 8.5f);
             lblStreak.TextAlign = ContentAlignment.MiddleRight;
             lblStreak.AutoEllipsis = true;
             tabStats.Controls.AddRange(new Control[] { lblPeriod, cmbPeriod, lblStreak });
@@ -451,10 +539,10 @@ namespace TimerApp
             {
                 var t = C<Tile>(10 + (i % 3) * 153, 44 + (i / 3) * 84, 149, 78);
                 var v = C<Label>(10, 8, 129, 32, "0");
-                v.Font = new Font("Segoe UI Semibold", 16);
+                v.Font = UF("Segoe UI Semibold", 16);
                 v.AutoEllipsis = true;
                 var l = C<Label>(10, 40, 131, 34, "");
-                l.Font = new Font("Segoe UI", 8.25f);
+                l.Font = UF("Segoe UI", 8.25f);
                 t.Controls.AddRange(new Control[] { v, l });
                 tabStats.Controls.Add(t);
                 StatTiles.Add(t);
@@ -465,7 +553,7 @@ namespace TimerApp
             cmbChart = C<ComboBox>(285, 216, 180, 24);
             cmbChart.DropDownStyle = ComboBoxStyle.DropDownList;
             lblSProfiles = C<Label>(10, 482, 300, 20, "");
-            lblSProfiles.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+            lblSProfiles.Font = UF("Segoe UI", 9, FontStyle.Bold);
             lvProfiles = C<ListView>(10, 504, 455, 120);
             ModernList(lvProfiles);
             lvProfiles.View = View.Details; lvProfiles.FullRowSelect = true; lvProfiles.HeaderStyle = ColumnHeaderStyle.Nonclickable;
@@ -482,7 +570,7 @@ namespace TimerApp
             cmbLogFilter.DropDownStyle = ComboBoxStyle.DropDownList;
             txtLog = C<TextBox>(10, 34, 455, 470, "");
             txtLog.Multiline = true; txtLog.ReadOnly = true; txtLog.ScrollBars = ScrollBars.Both; txtLog.WordWrap = false;
-            txtLog.Font = new Font("Consolas", 9);
+            txtLog.Font = UF("Consolas", 9);
             btnLogRefresh = C<RoundButton>(10, 514, 110, 30, "");
             btnLogClear = C<RoundButton>(130, 514, 120, 30, "");
             btnLogOpen = C<RoundButton>(260, 514, 160, 30, "");
@@ -504,7 +592,7 @@ namespace TimerApp
         {
             btnAbort = ToolRow(8); btnRestore = ToolRow(50); btnFolder = ToolRow(92); btnDelete = ToolRow(134); btnInstall = ToolRow(176);
 
-            grpSettings = C<GroupBox>(10, 218, 455, 292, "");
+            grpSettings = C<GroupBox>(10, 218, 455, 316, "");
             lblLanguage = C<Label>(12, 26, 110, 20, "");
             cmbLanguage = C<ComboBox>(125, 23, 180, 24);
             cmbLanguage.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -516,21 +604,22 @@ namespace TimerApp
             chkGame = C<Toggle>(12, 108, 430, 22, ""); chkGame.Checked = true;
             chkAwake = C<Toggle>(12, 132, 430, 22, ""); chkAwake.Checked = true;
             chkWake = C<Toggle>(12, 156, 430, 22, ""); chkWake.Checked = true;
-            lblVolume = C<Label>(12, 188, 110, 20, "");
+            chkLid = C<Toggle>(12, 180, 430, 22, "");
+            lblVolume = C<Label>(12, 212, 110, 20, "");
             lblVolume.AutoEllipsis = true;
-            trkVolume = C<TrackBar>(120, 178, 230, 34);
+            trkVolume = C<TrackBar>(120, 202, 230, 34);
             trkVolume.AutoSize = false;
             trkVolume.Size = new Size(S(230), S(34));
             trkVolume.Minimum = 0; trkVolume.Maximum = 100; trkVolume.TickFrequency = 10; trkVolume.SmallChange = 5; trkVolume.LargeChange = 10;
             trkVolume.Value = 35;
-            lblVolumeVal = C<Label>(355, 188, 60, 20, "35%");
-            chkUpdates = C<Toggle>(12, 216, 430, 22, ""); chkUpdates.Checked = true;
-            btnUpdate = C<RoundButton>(12, 246, 240, 30, "");
+            lblVolumeVal = C<Label>(355, 212, 60, 20, "35%");
+            chkUpdates = C<Toggle>(12, 240, 430, 22, ""); chkUpdates.Checked = true;
+            btnUpdate = C<RoundButton>(12, 270, 240, 30, "");
             btnUpdate.AutoEllipsis = true;
-            foreach (var c in new[] { chkDark, chkGame, chkAwake, chkWake, chkUpdates }) c.AutoEllipsis = true;
-            grpSettings.Controls.AddRange(new Control[] { lblLanguage, cmbLanguage, lblAccent, cmbAccent, chkDark, chkGame, chkAwake, chkWake, lblVolume, trkVolume, lblVolumeVal, chkUpdates, btnUpdate });
+            foreach (var c in new[] { chkDark, chkGame, chkAwake, chkWake, chkLid, chkUpdates }) c.AutoEllipsis = true;
+            grpSettings.Controls.AddRange(new Control[] { lblLanguage, cmbLanguage, lblAccent, cmbAccent, chkDark, chkGame, chkAwake, chkWake, chkLid, lblVolume, trkVolume, lblVolumeVal, chkUpdates, btnUpdate });
 
-            grpMini = C<GroupBox>(10, 516, 455, 122, "");
+            grpMini = C<GroupBox>(10, 540, 455, 122, "");
             lblMiniSize = C<Label>(12, 26, 110, 20, "");
             cmbMiniSize = C<ComboBox>(125, 23, 180, 24);
             cmbMiniSize.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -547,7 +636,7 @@ namespace TimerApp
             grpMini.Controls.AddRange(new Control[] { lblMiniSize, cmbMiniSize, lblOpacity, trkOpacity, lblOpacityVal, chkClickThrough });
             chkClickThrough.BringToFront();
 
-            grpMore = C<GroupBox>(10, 644, 455, 186, "");
+            grpMore = C<GroupBox>(10, 668, 455, 186, "");
             chkStartup = C<Toggle>(12, 22, 430, 22, "");
             chkHotkeys = C<Toggle>(12, 46, 430, 22, "");
             lblMelody = C<Label>(12, 78, 110, 20, "");
@@ -560,7 +649,7 @@ namespace TimerApp
             foreach (var b in new[] { btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions }) b.AutoEllipsis = true;
             grpMore.Controls.AddRange(new Control[] { chkStartup, chkHotkeys, lblMelody, cmbMelody, btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions });
 
-            grpAlerts = C<GroupBox>(10, 836, 455, 222, "");
+            grpAlerts = C<GroupBox>(10, 860, 455, 222, "");
             chkTop = C<Toggle>(12, 22, 430, 22, "");
             chkRepeat = C<Toggle>(12, 46, 430, 22, "");
             chkAskCancel = C<Toggle>(12, 70, 430, 22, ""); chkAskCancel.Checked = true;
@@ -571,7 +660,20 @@ namespace TimerApp
             foreach (var c in new[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray }) c.AutoEllipsis = true;
             foreach (var c in new[] { lblWarn, lblSnooze, lblGoal }) c.AutoEllipsis = true;
             grpAlerts.Controls.AddRange(new Control[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray, lblWarn, nudWarn, lblSnooze, nudSnooze, lblGoal, nudGoal });
-            tabTools.Controls.AddRange(new Control[] { grpSettings, grpMini, grpMore, grpAlerts });
+            grpLook = C<GroupBox>(10, 1088, 455, 126, "");
+            lblUiSize = C<Label>(12, 26, 110, 20, "");
+            cmbUiSize = C<ComboBox>(125, 23, 180, 24);
+            cmbUiSize.DropDownStyle = ComboBoxStyle.DropDownList;
+            lblFont = C<Label>(12, 56, 110, 20, "");
+            cmbFont = C<ComboBox>(125, 53, 220, 24);
+            cmbFont.DropDownStyle = ComboBoxStyle.DropDownList;
+            lblFontSize = C<Label>(12, 86, 110, 20, "");
+            cmbFontSize = C<ComboBox>(125, 83, 100, 24);
+            cmbFontSize.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (int pt in FontSizes) cmbFontSize.Items.Add(pt + " pt");
+            foreach (var l in new[] { lblUiSize, lblFont, lblFontSize }) l.AutoEllipsis = true;
+            grpLook.Controls.AddRange(new Control[] { lblUiSize, cmbUiSize, lblFont, cmbFont, lblFontSize, cmbFontSize });
+            tabTools.Controls.AddRange(new Control[] { grpSettings, grpMini, grpMore, grpAlerts, grpLook });
         }
 
         void BuildMini()
@@ -855,6 +957,17 @@ namespace TimerApp
             lblKeys.Text = T("keys") + "\n" + T("keysTime");
             btnAddMin.Text = T("addMin");
             grpAlerts.Text = T("grpAlerts"); chkTop.Text = T("chkTop"); chkRepeat.Text = T("chkRepeat");
+            grpLook.Text = T("grpLook"); lblUiSize.Text = T("uiSize"); lblFont.Text = T("fontName"); lblFontSize.Text = T("fontSize");
+            tips.SetToolTip(cmbUiSize, T("uiSizeTip")); tips.SetToolTip(lblUiSize, T("uiSizeTip"));
+            SetComboItems(cmbUiSize, UiScales.Select(k => (int)Math.Round(k * 100) + "%"), 2);
+            if (cmbFont.Items.Count == 0)
+            {
+                cmbFont.Items.Add(T("fontDefault"));
+                try { foreach (var ff in FontFamily.Families) if (ff.IsStyleAvailable(FontStyle.Regular) && !ff.Name.StartsWith("@")) cmbFont.Items.Add(ff.Name); } catch { }
+                cmbFont.SelectedIndex = 0;
+            }
+            else cmbFont.Items[0] = T("fontDefault");
+            chkLid.Text = T("chkLid"); tips.SetToolTip(chkLid, T(Native.HasLid() ? "lidTip" : "lidNone"));
             lblWarn.Text = T("warnBefore"); lblSnooze.Text = T("snoozeMin"); lblGoal.Text = T("goalMin");
             chkAskCancel.Text = T("chkAskCancel"); chkCloseTray.Text = T("chkCloseTray");
             tips.SetToolTip(nudGoal, T("goalTip")); tips.SetToolTip(lblGoal, T("goalTip"));

@@ -431,7 +431,8 @@ namespace TimerApp
                 { "melody", cmbMelody.SelectedIndex }, { "soundFile", SoundFile }, { "hotkeys", chkHotkeys.Checked }, { "chartDays", cmbChart.SelectedIndex },
                 { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled }, { "oldDataAsked", OldDataAsked },
                 { "top", chkTop.Checked }, { "repeatAlarm", chkRepeat.Checked }, { "warnMin", (int)nudWarn.Value }, { "snoozeMin", (int)nudSnooze.Value },
-                { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value } };
+                { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value },
+                { "uiSize", (int)Math.Round(UiScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore } };
         }
 
         static OrderedDict FlatSettings(OrderedDict o)
@@ -530,6 +531,19 @@ namespace TimerApp
                 int v = Json.Int(o, "miniSize", -1);
                 if (v >= 0 && v <= 2) cmbMiniSize.SelectedIndex = v;
                 if (Has(o, "miniOpacity")) trkOpacity.Value = Math.Max(40, Math.Min(100, Json.Int(o, "miniOpacity")));
+                if (Has(o, "lid")) chkLid.Checked = Json.Bool(o, "lid");
+                if (Has(o, "lidRestore")) LidRestore = Json.Str(o, "lidRestore");
+                if (LidRestore != "" && State == "idle") SetLid(false);   // Timer was closed while the lid setting was changed
+                {
+                    // Window size and font (Settings > Appearance)
+                    int pct = Json.Int(o, "uiSize", 100), pt = Json.Int(o, "fontPt", 9);
+                    string fn = Json.Str(o, "font");
+                    int si = Array.IndexOf(UiScales, UiScales.OrderBy(k => Math.Abs(k * 100 - pct)).First());
+                    int pi = Array.IndexOf(FontSizes, pt); if (pi < 0) pi = 1;
+                    int fi = fn == "" ? 0 : cmbFont.Items.IndexOf(fn); if (fi < 0) { fi = 0; fn = ""; }
+                    cmbUiSize.SelectedIndex = si; cmbFont.SelectedIndex = fi; cmbFontSize.SelectedIndex = pi;
+                    ApplyLook(UiScales[si], fn, FontSizes[pi]);
+                }
                 if (Has(o, "clickThrough")) chkClickThrough.Checked = Json.Bool(o, "clickThrough");
                 if (Has(o, "days")) SetClockDays(Json.Str(o, "days"));
                 if (Json.Int(o, "idleMin") != 0) nudIdleMin.Value = Math.Max(1, Math.Min(1440, Json.Int(o, "idleMin")));
@@ -644,8 +658,40 @@ namespace TimerApp
             SetStartStyle();
         }
 
+        public string LidRestore = "";   // the lid action before Timer changed it ("scheme|ac|dc"), put back when the timer ends
+
+        // Settings > Laptop lid: closing the lid does nothing while a timer runs, then Windows' own setting comes back
+        public void SetLid(bool on)
+        {
+            on = on && chkLid.Checked && Native.HasLid();
+            if (on == (LidRestore != "")) return;
+            try
+            {
+                if (on)
+                {
+                    string old = Native.ReadLid();
+                    if (old == null) { Log.Write("WARN", "APP", "Lid setting could not be read"); return; }
+                    var p = old.Split('|');
+                    LidRestore = old;
+                    if (!Loading) SaveSettings();   // put back even if Timer is closed in a hard way
+                    uint r = Native.WriteLid(p[0] + "|0|0");
+                    Log.Write(r == 0 ? "INFO" : "WARN", "APP", "Closing the lid does nothing while the timer runs", new LD { { "before_ac", p[1] }, { "before_dc", p[2] }, { "error", r } });
+                    if (r != 0) { LidRestore = ""; if (!Loading) SaveSettings(); }
+                }
+                else
+                {
+                    uint r = Native.WriteLid(LidRestore);
+                    Log.Write(r == 0 ? "INFO" : "WARN", "APP", "Lid setting of Windows put back", new LD { { "value", LidRestore }, { "error", r } });
+                    LidRestore = "";
+                    if (!Loading && !Deleted) SaveSettings();
+                }
+            }
+            catch (Exception e) { Log.Write("WARN", "APP", "Lid setting failed", Log.Error(e)); }
+        }
+
         public void SetKeepAwake(bool on)
         {
+            SetLid(on || Extras.Count > 0);
             // The PC does not go to sleep while a timer runs (Settings > Keep the PC awake)
             bool want = (on || Extras.Count > 0) && chkAwake.Checked;
             if (want == AwakeOn) return;

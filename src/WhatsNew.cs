@@ -2,6 +2,11 @@
 namespace TimerApp {
     static class WhatsNew {
         public const string Text =
+            "WHAT'S NEW IN 9.2\n" +
+            "- Added window size: drag the window border or choose it in Settings > Appearance\n" +
+            "- Added a choice of font and text size (Settings > Appearance)\n" +
+            "- Added an option to keep running when the laptop lid is closed (the PC does not sleep until the timer ends)\n" +
+            "\n" +
             "WHAT'S NEW IN 9.1\n" +
             "- Added modern scroll bars (dark in the dark theme)\n" +
             "- Added a notification when the Windows clock is changed while a timer runs\n" +

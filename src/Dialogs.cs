@@ -32,7 +32,7 @@ namespace TimerApp
             Log.Write("INFO", "UI", "Message box shown", new LD { { "title", title }, { "text", text } });
             var p = NewDialog(title, 380, 150, FormStartPosition.CenterScreen);
             p.TopMost = true;
-            var l = new Label { Text = text, Font = new Font("Segoe UI", 11), TextAlign = ContentAlignment.MiddleCenter };
+            var l = new Label { Text = text, Font = MainForm.UF("Segoe UI", 11), TextAlign = ContentAlignment.MiddleCenter };
             l.SetBounds(S(10), S(10), S(360), S(88));
             var b = new RoundButton { Text = T("ok") };
             b.SetBounds(S(140), S(106), S(100), S(32));
@@ -72,7 +72,7 @@ namespace TimerApp
                 var h = C<Label>(12, 10, 446, 50, head);
                 var t = C<TextBox>(12, 64, 446, 320, body);
                 t.Multiline = true; t.ReadOnly = true; t.ScrollBars = ScrollBars.Vertical;
-                t.Font = new Font("Segoe UI", 9.5f);
+                t.Font = MainForm.UF("Segoe UI", 9.5f);
                 Button ok;
                 if (yesNo)
                 {

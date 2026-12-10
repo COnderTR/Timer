@@ -171,6 +171,53 @@ namespace TimerApp {
         public static bool KeepAwake(bool on) {
             try { return SetThreadExecutionState(on ? 0x80000001u : 0x80000000u) != 0; } catch { return false; }
         }
+        // ---------- Laptop lid: "do nothing" while a timer runs ----------
+        [DllImport("powrprof.dll")] static extern bool GetPwrCapabilities(byte[] caps);
+        [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
+        [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerWriteDCValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);
+        [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+        static Guid SubButtons = new Guid("4f971e89-eebd-4455-a8de-9e59040e7347");
+        static Guid LidAction = new Guid("5ca83367-6e45-459f-a27b-476b1d01c936");
+        // SYSTEM_POWER_CAPABILITIES: PowerButtonPresent, SleepButtonPresent, LidPresent, ...
+        public static bool HasLid() {
+            try { var b = new byte[256]; return GetPwrCapabilities(b) && b[2] != 0; } catch { return false; }
+        }
+        // Reads the lid action of the active power plan: "scheme|ac|dc" (0 nothing, 1 sleep, 2 hibernate, 3 shut down)
+        public static string ReadLid() {
+            IntPtr p;
+            if (PowerGetActiveScheme(IntPtr.Zero, out p) != 0) return null;
+            try {
+                Guid s = (Guid)Marshal.PtrToStructure(p, typeof(Guid));
+                uint ac, dc;
+                if (PowerReadACValueIndex(IntPtr.Zero, ref s, ref SubButtons, ref LidAction, out ac) != 0) return null;
+                if (PowerReadDCValueIndex(IntPtr.Zero, ref s, ref SubButtons, ref LidAction, out dc) != 0) return null;
+                return s + "|" + ac + "|" + dc;
+            } finally { LocalFree(p); }
+        }
+        // Writes the lid action ("scheme|ac|dc") and makes Windows use it now. Returns the Windows error (0 = fine).
+        public static uint WriteLid(string v) {
+            var parts = v.Split('|');
+            Guid s = new Guid(parts[0]);
+            uint r = PowerWriteACValueIndex(IntPtr.Zero, ref s, ref SubButtons, ref LidAction, uint.Parse(parts[1]));
+            if (r == 0) r = PowerWriteDCValueIndex(IntPtr.Zero, ref s, ref SubButtons, ref LidAction, uint.Parse(parts[2]));
+            if (r == 0) r = PowerSetActiveScheme(IntPtr.Zero, ref s);
+            return r;
+        }
+        // Keeps the window's aspect ratio while its border is dragged (WM_SIZING)
+        public static void KeepAspect(ref System.Windows.Forms.Message m, double ratio, int extraW, int extraH) {
+            int[] r = new int[4];   // left, top, right, bottom
+            Marshal.Copy(m.LParam, r, 0, 4);
+            int edge = m.WParam.ToInt32();   // 1 left, 2 right, 3 top, 6 bottom, 4/5/7/8 corners
+            int w = r[2] - r[0] - extraW, h = r[3] - r[1] - extraH;
+            if (edge == 3 || edge == 6) w = (int)Math.Round(h / ratio); else h = (int)Math.Round(w * ratio);
+            if (edge == 1 || edge == 4 || edge == 7) r[0] = r[2] - w - extraW; else r[2] = r[0] + w + extraW;
+            if (edge == 3 || edge == 4 || edge == 5) r[1] = r[3] - h - extraH; else r[3] = r[1] + h + extraH;
+            Marshal.Copy(r, 0, m.LParam, 4);
+        }
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern IntPtr CreateWaitableTimer(IntPtr attributes, bool manualReset, string name);
         [DllImport("kernel32.dll", SetLastError = true)]
