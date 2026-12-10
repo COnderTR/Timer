@@ -43,7 +43,7 @@ namespace TimerApp
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CanOnderTimer";
         public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public static string Version = "9.2";
-        public static string VersionDate = "09/12/2026";
+        public static string VersionDate = "10/12/2026";
         public static readonly string[] ModeKeys = { "COUNTDOWN", "CLOCK", "POMODORO", "STOPWATCH", "PROCESS", "PSTART", "IDLE", "NETIDLE" };
         static readonly int[][] Accents = {
             new[] { 0, 128, 128, 77, 208, 225 }, new[] { 25, 103, 210, 110, 175, 255 }, new[] { 34, 139, 34, 110, 220, 120 },
