@@ -56,6 +56,7 @@ namespace TimerApp
         public static string FontName = "";
         public const int BaseW = 490, BaseH = 654;
         public static readonly float[] UiScales = { 0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f };
+        public const float MinScale = 0.6f, MaxScale = 3f;
         public static readonly int[] FontSizes = { 8, 9, 10, 11, 12 };
         static readonly Dictionary<Font, Tuple<string, float, FontStyle>> FontSpecs = new Dictionary<Font, Tuple<string, float, FontStyle>>();
 
@@ -110,6 +111,7 @@ namespace TimerApp
         public PictureBox picAbout;
         public Label lblTime, lblStatus, lblMode, lblH, lblM, lblS, lblClockHint, lblWork, lblBreak, lblLong, lblRounds, lblLapHint,
             lblProc, lblProcHint, lblIdleMin, lblNetKb, lblIdleHint, lblCommand, lblKeys;
+        public Button btnFull;
         public Button btnMini, btnAddMin, btnHelper, btnSaveProfile, btnDelProfile, btnStart, btnPause, btnLap, btnCancel, btnProcRefresh;
         public GroupBox grpMode, grpProfile;
         public ComboBox cmbMode, cmbProc, cmbCommand, cmbProfile;
@@ -160,6 +162,7 @@ namespace TimerApp
         public ContextMenuStrip miniMenu, trayMenu;
         public ToolStripItem miniOpen, miniPause, miniAdd, miniCancel;
         public NotifyIcon tray;
+        public ToolStripItem menuFull;
         public ToolStripItem menuShow, menuMini, menuPause, menuAdd, menuSub, menuCancel, menuExit;
 
         public Timer ticker, endTimer, alarmStop, saveTimer, volTimer, trimTimer, updTimer;
@@ -170,37 +173,85 @@ namespace TimerApp
         public static int S(double v) { return (int)Math.Round(v * DpiScale); }
 
         // Changes the window size and the font of everything at once (Settings > Appearance, or dragging the border)
-        public void ApplyLook(float scale, string font, float pt)
+        // Every control's place at size 100% (taken once), so any size is exact and nothing drifts
+        class BaseLayout { public RectangleF Bounds; public Padding Pad, Margin; public Rectangle LastSet; }
+        readonly Dictionary<Control, BaseLayout> baseLayout = new Dictionary<Control, BaseLayout>();
+        readonly Dictionary<ColumnHeader, float> baseColumns = new Dictionary<ColumnHeader, float>();
+        public float NormalScale = 1f;   // the size of the normal (not maximized) window, saved in the settings
+        static Padding Mul(Padding p, float k) { return new Padding((int)Math.Round(p.Left * k), (int)Math.Round(p.Top * k), (int)Math.Round(p.Right * k), (int)Math.Round(p.Bottom * k)); }
+
+        // Changes the window size and the font of everything at once (Settings > Appearance, dragging the border, maximize)
+        public void ApplyLook(float scale, string font, float pt, bool fitWindow = true)
         {
-            scale = Math.Max(UiScales[0], Math.Min(UiScales[UiScales.Length - 1], scale));
-            if (Math.Abs(scale - UiScale) < 0.001f && font == FontName && Math.Abs(pt - FontPt) < 0.001f)
+            scale = Math.Max(MinScale, Math.Min(MaxScale, scale));
+            bool same = Math.Abs(scale - UiScale) < 0.002f && font == FontName && Math.Abs(pt - FontPt) < 0.001f;
+            if (!same)
             {
-                ClientSize = new Size(S(BaseW), S(BaseH));
-                return;
-            }
-            float ratio = scale / UiScale;
-            var sw = Stopwatch.StartNew();
-            UiScale = scale; FontName = font; FontPt = pt;
-            DpiScale = BaseDpi * UiScale;
-            SuspendLayout();
-            Font = ReFont(Font);
-            ReFontAll(this);
-            HeadFont = ReFont(HeadFont); GroupFont = ReFont(GroupFont);
-            NavFont = ReFont(NavFont); NavFontOn = ReFont(NavFontOn);
-            foreach (var b in NavButtons) b.Font = b.Checked ? NavFontOn : NavFont;
-            if (Math.Abs(ratio - 1) > 0.001f)
-            {
-                foreach (TabPage tp in tabs.TabPages) tp.AutoScrollPosition = Point.Empty;   // scale from the top of each page
-                foreach (Control c in Controls) c.Scale(new SizeF(ratio, ratio));
+                var sw = Stopwatch.StartNew();
+                float old = UiScale;
+                SuspendLayout();
+                foreach (TabPage tp in tabs.TabPages) tp.AutoScrollPosition = Point.Empty;   // places are measured from the top of each page
+                foreach (var gone in baseLayout.Keys.Where(c => c.IsDisposed).ToList()) baseLayout.Remove(gone);
+                // New controls (made after the last change) are taken at the size they were made
+                // and so are controls that Timer moved itself since then (their place changed after the last change)
+                foreach (var c in AllControls(this))
+                {
+                    BaseLayout bl;
+                    if (!baseLayout.TryGetValue(c, out bl))
+                        baseLayout[c] = new BaseLayout { Bounds = new RectangleF(c.Left / old, c.Top / old, c.Width / old, c.Height / old), Pad = Mul(c.Padding, 1 / old), Margin = Mul(c.Margin, 1 / old) };
+                    else if (c.Bounds != bl.LastSet)
+                        bl.Bounds = new RectangleF(c.Left / old, c.Top / old, c.Width / old, c.Height / old);
+                }
                 foreach (var lv in AllControls(this).OfType<ListView>())
-                    foreach (ColumnHeader h in lv.Columns) h.Width = (int)Math.Round(h.Width * ratio);
+                    foreach (ColumnHeader h in lv.Columns) if (!baseColumns.ContainsKey(h)) baseColumns[h] = h.Width / old;
+                UiScale = scale; FontName = font; FontPt = pt;
+                DpiScale = BaseDpi * UiScale;
+                Font = ReFont(Font);
+                ReFontAll(this);
+                HeadFont = ReFont(HeadFont); GroupFont = ReFont(GroupFont);
+                NavFont = ReFont(NavFont); NavFontOn = ReFont(NavFontOn);
+                foreach (var b in NavButtons) b.Font = b.Checked ? NavFontOn : NavFont;
+                foreach (var kv in baseLayout)
+                {
+                    var c = kv.Key; var r = kv.Value.Bounds;
+                    if (c.IsDisposed) continue;
+                    if (!(c is TabPage))
+                        c.SetBounds((int)Math.Round(r.X * scale), (int)Math.Round(r.Y * scale), (int)Math.Round(r.Width * scale), (int)Math.Round(r.Height * scale));
+                    c.Padding = Mul(kv.Value.Pad, scale);
+                    c.Margin = Mul(kv.Value.Margin, scale);
+                }
+                foreach (var kv in baseColumns) kv.Key.Width = (int)Math.Round(kv.Value * scale);
+                ResumeLayout(true);
+                foreach (var kv in baseLayout) if (!kv.Key.IsDisposed) kv.Value.LastSet = kv.Key.Bounds;
+                Log.Write(Math.Abs(scale - old) > 0.05f || font != FontName ? "INFO" : "DEBUG", "UI", "Look changed", new LD { { "size_pct", (int)Math.Round(UiScale * 100) },
+                    { "font", FontName == "" ? "default" : FontName }, { "font_pt", FontPt }, { "state", WindowState.ToString() }, { "ms", sw.ElapsedMilliseconds } });
             }
-            ClientSize = new Size(S(BaseW), S(BaseH));
-            ResumeLayout(true);
+            if (WindowState == FormWindowState.Normal)
+            {
+                NormalScale = UiScale;
+                Padding = Padding.Empty;
+                if (fitWindow) ClientSize = new Size(S(BaseW), S(BaseH));
+            }
+            CenterContent();
             SetPagesBounds();
-            Invalidate(true);
-            Log.Write("INFO", "UI", "Look changed", new LD { { "size_pct", (int)Math.Round(UiScale * 100) }, { "font", FontName == "" ? "default" : FontName }, { "font_pt", FontPt }, { "ms", sw.ElapsedMilliseconds } });
+            if (!same) Invalidate(true);
         }
+
+        // A maximized (or wider / taller) window: the pages keep their shape in the middle
+        void CenterContent()
+        {
+            int w = S(BaseW), h = S(BaseH);
+            int dx = Math.Max(0, (ClientSize.Width - w) / 2), dy = Math.Max(0, (ClientSize.Height - h) / 2);
+            var p = new Padding(dx, dy, dx, dy);
+            if (Padding != p) Padding = p;
+        }
+
+        // The size that fills the window (the shape stays)
+        float FitScale()
+        {
+            return Math.Min(ClientSize.Width / (BaseDpi * BaseW), ClientSize.Height / (BaseDpi * BaseH));
+        }
+
         // ---------- Buttons in the taskbar preview ----------
         bool thumbsAdded;
         IntPtr[] thumbIcons;
@@ -364,7 +415,7 @@ namespace TimerApp
             AutoScaleMode = AutoScaleMode.None;   // sizes are scaled by S
             ClientSize = new Size(S(BaseW), S(BaseH));
             FormBorderStyle = FormBorderStyle.Sizable;   // dragging the border makes everything bigger or smaller
-            MaximizeBox = false;
+            MaximizeBox = true;   // maximized: everything grows to fill the screen
             StartPosition = FormStartPosition.CenterScreen;
             Icon = AppIcon;
             Font = UF("Segoe UI", 9);
@@ -444,6 +495,8 @@ namespace TimerApp
             lblTime.Font = UF("Segoe UI Semibold", 36);
             lblTime.TextAlign = ContentAlignment.MiddleCenter;
             btnMini = C<RoundButton>(405, 6, 60, 24, "Mini");
+            btnFull = C<RoundButton>(320, 6, 80, 24, "");
+            btnFull.AutoEllipsis = true;
             btnAddMin = C<RoundButton>(10, 6, 60, 24, "+1");
             btnAddMin.Visible = false;
             // A thin bar under the time fills up while a timer runs
@@ -551,7 +604,7 @@ namespace TimerApp
             foreach (var b in new[] { btnStart, btnPause, btnLap, btnCancel, btnHelper, btnSaveProfile, btnDelProfile, btnProcRefresh }) b.AutoEllipsis = true;
             lblKeys = C<Label>(10, 486, 455, 60, "");
 
-            tabTimer.Controls.AddRange(new Control[] { btnMini, btnAddMin, heroBar, lblTime, lblStatus, grpMode, lblCommand, cmbCommand, btnHelper,
+            tabTimer.Controls.AddRange(new Control[] { btnMini, btnFull, btnAddMin, heroBar, lblTime, lblStatus, grpMode, lblCommand, cmbCommand, btnHelper,
                 chkSound, chkBeep, chkTray, chkPopup, grpProfile, btnStart, btnPause, btnLap, btnCancel, lblKeys });
         }
 
@@ -759,6 +812,7 @@ namespace TimerApp
             trayMenu = new ContextMenuStrip();
             menuShow = trayMenu.Items.Add("Open");
             menuMini = trayMenu.Items.Add("Mini");
+            menuFull = trayMenu.Items.Add("Full screen");
             menuPause = trayMenu.Items.Add("Pause");
             menuAdd = trayMenu.Items.Add("+1 min");
             menuSub = trayMenu.Items.Add("-1 min");
@@ -1068,6 +1122,8 @@ namespace TimerApp
 
             menuShow.Text = T("trayOpen"); menuCancel.Text = T("trayCancel"); menuExit.Text = T("trayExit");
             menuMini.Text = T("mini");
+            menuFull.Text = T("fullScreen") + "  (F11)"; btnFull.Text = T("fullScreen");
+            tips.SetToolTip(btnFull, T("fullScreen") + " (F11)");
             miniOpen.Text = T("trayOpen"); miniCancel.Text = T("trayCancel");
             menuAdd.Text = T("addMin"); menuSub.Text = T("subMin"); miniAdd.Text = T("addMin");
 

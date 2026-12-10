@@ -432,7 +432,7 @@ namespace TimerApp
                 { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled }, { "oldDataAsked", OldDataAsked },
                 { "top", chkTop.Checked }, { "repeatAlarm", chkRepeat.Checked }, { "warnMin", (int)nudWarn.Value }, { "snoozeMin", (int)nudSnooze.Value },
                 { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value },
-                { "uiSize", (int)Math.Round(UiScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore }, { "autoTheme", chkAutoTheme.Checked } };
+                { "uiSize", (int)Math.Round(NormalScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore }, { "autoTheme", chkAutoTheme.Checked } };
         }
 
         static OrderedDict FlatSettings(OrderedDict o)
@@ -543,7 +543,7 @@ namespace TimerApp
                     int pi = Array.IndexOf(FontSizes, pt); if (pi < 0) pi = 1;
                     int fi = fn == "" ? 0 : cmbFont.Items.IndexOf(fn); if (fi < 0) { fi = 0; fn = ""; }
                     cmbUiSize.SelectedIndex = si; cmbFont.SelectedIndex = fi; cmbFontSize.SelectedIndex = pi;
-                    ApplyLook(UiScales[si], fn, FontSizes[pi]);
+                    ApplyLook(Math.Max(MinScale, Math.Min(MaxScale, pct / 100f)), fn, FontSizes[pi]);   // the exact size (dragged ones too)
                 }
                 if (Has(o, "clickThrough")) chkClickThrough.Checked = Json.Bool(o, "clickThrough");
                 if (Has(o, "days")) SetClockDays(Json.Str(o, "days"));
@@ -617,6 +617,7 @@ namespace TimerApp
             lblTime.ForeColor = color;
             heroBar.Value = TimerFraction();
             if (mini.Visible) { miniTime.Text = text; UpdateMiniInfo(); }
+            UpdateFullScreen(text, color);
         }
 
         public double TimerFraction()

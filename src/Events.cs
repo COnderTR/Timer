@@ -48,6 +48,7 @@ namespace TimerApp
             btnLap.Click += (s, e) => AddLap();
             btnCancel.Click += (s, e) => StopTimer();
             btnMini.Click += (s, e) => ShowMini();
+            btnFull.Click += (s, e) => ShowFullScreen();
 
             cmbPeriod.SelectedIndexChanged += (s, e) => { if (!Loading) { UpdateStats(); RequestSave(); } };
             pnlChart.Paint += PaintChart;
@@ -87,21 +88,20 @@ namespace TimerApp
             EventHandler look = (s, e) =>
             {
                 if (Loading || cmbUiSize.SelectedIndex < 0 || cmbFont.SelectedIndex < 0 || cmbFontSize.SelectedIndex < 0) return;
-                ApplyLook(UiScales[cmbUiSize.SelectedIndex], cmbFont.SelectedIndex == 0 ? "" : (string)cmbFont.SelectedItem, FontSizes[cmbFontSize.SelectedIndex]);
+                if (s == cmbUiSize && WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+                ApplyLook(s == cmbUiSize ? UiScales[cmbUiSize.SelectedIndex] : NormalScale, cmbFont.SelectedIndex == 0 ? "" : (string)cmbFont.SelectedItem, FontSizes[cmbFontSize.SelectedIndex]);
                 RequestSave();
             };
             cmbUiSize.SelectedIndexChanged += look; cmbFont.SelectedIndexChanged += look; cmbFontSize.SelectedIndexChanged += look;
-            // Dragging the border: the window keeps its shape, and on release everything grows or shrinks to fit
-            ResizeEnd += (s, e) =>
+            // Dragging the border or maximizing: everything grows or shrinks with the window, while it is dragged
+            var resizeTimer = new Timer { Interval = 40 };
+            resizeTimer.Tick += (s, e) => { resizeTimer.Stop(); FitToWindow(false); };
+            Resize += (s, e) =>
             {
-                if (WindowState != FormWindowState.Normal || ClientSize == new Size(S(BaseW), S(BaseH))) return;
-                float want = ClientSize.Width / (BaseDpi * BaseW);
-                int best = 0;
-                for (int i = 1; i < UiScales.Length; i++) if (Math.Abs(UiScales[i] - want) < Math.Abs(UiScales[best] - want)) best = i;
-                Log.Write("INFO", "UI", "Window border dragged", new LD { { "width", ClientSize.Width }, { "wanted_pct", (int)Math.Round(want * 100) }, { "size_pct", (int)Math.Round(UiScales[best] * 100) } });
-                if (cmbUiSize.SelectedIndex != best) cmbUiSize.SelectedIndex = best;   // applies it
-                else ApplyLook(UiScale, FontName, FontPt);                              // back to the exact size
+                if (Loading || !Visible || WindowState == FormWindowState.Minimized) return;
+                resizeTimer.Stop(); resizeTimer.Start();
             };
+            ResizeEnd += (s, e) => { resizeTimer.Stop(); FitToWindow(true); };
             trkVolume.ValueChanged += (s, e) =>
             {
                 lblVolumeVal.Text = trkVolume.Value + "%";
@@ -204,6 +204,7 @@ namespace TimerApp
             tray.DoubleClick += (s, e) => ShowMainWindow();
             menuShow.Click += (s, e) => ShowMainWindow();
             menuMini.Click += (s, e) => ShowMini();
+            menuFull.Click += (s, e) => { ShowMainWindow(); ShowFullScreen(); };
             menuPause.Click += (s, e) => SwitchPause();
             menuCancel.Click += (s, e) => StopTimer();
             menuAdd.Click += (s, e) => AddTimerTime(60);
@@ -225,8 +226,26 @@ namespace TimerApp
             Shown += OnShown;
         }
 
+        void FitToWindow(bool end)
+        {
+            if (WindowState == FormWindowState.Minimized) return;
+            float k = FitScale();
+            bool normal = WindowState == FormWindowState.Normal;
+            ApplyLook(k, FontName, FontPt, normal && end);
+            if (normal && end)
+            {
+                // The list in Settings shows the nearest size; the exact one is kept
+                int best = 0;
+                for (int i = 1; i < UiScales.Length; i++) if (Math.Abs(UiScales[i] - UiScale) < Math.Abs(UiScales[best] - UiScale)) best = i;
+                Loading = true; cmbUiSize.SelectedIndex = best; Loading = false;
+                Log.Write("INFO", "UI", "Window size changed", new LD { { "size_pct", (int)Math.Round(UiScale * 100) }, { "width", ClientSize.Width } });
+                RequestSave();
+            }
+        }
+
         void OnKeys(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.F11) { ShowFullScreen(); e.Handled = true; return; }
             if (cmbCommand.Focused || cmbProc.Focused || tabs.SelectedTab != tabTimer) return;
             if (State == "idle") return;
             var k = e.KeyCode;

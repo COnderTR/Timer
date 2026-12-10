@@ -3,7 +3,8 @@ namespace TimerApp {
     static class WhatsNew {
         public const string Text =
             "WHAT'S NEW IN 9.2\n" +
-            "- Added window size: drag the window border or choose it in Settings > Appearance\n" +
+            "- Added window size: drag the window border (everything grows with it while you drag), maximize, or choose it in Settings > Appearance\n" +
+            "- Added full screen mode (F11 or the Full screen button): the time as big as the screen\n" +
             "- Added a choice of font and text size (Settings > Appearance)\n" +
             "- Added an option to keep running when the laptop lid is closed (the PC does not sleep until the timer ends)\n" +
             "- Added a new window for other versions: what each version is, what changes when you install it and what is new in it\n" +
