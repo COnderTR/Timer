@@ -6,6 +6,11 @@ namespace TimerApp {
             "- Added window size: drag the window border or choose it in Settings > Appearance\n" +
             "- Added a choice of font and text size (Settings > Appearance)\n" +
             "- Added an option to keep running when the laptop lid is closed (the PC does not sleep until the timer ends)\n" +
+            "- Added a new window for other versions: what each version is, what changes when you install it and what is new in it\n" +
+            "- Added copies of the versions you used: switching back and forth needs no download and works offline\n" +
+            "- Added: settings an older version does not know come back when you return to a newer one\n" +
+            "- Added: Start with Windows, the shortcuts and Windows apps follow the version in use\n" +
+            "- Fixed Timer 3.x settings asking for the Timer 6.0 detour: only the batch version (2.x) needs it\n" +
             "\n" +
             "WHAT'S NEW IN 9.1\n" +
             "- Added modern scroll bars (dark in the dark theme)\n" +

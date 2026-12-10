@@ -321,27 +321,95 @@ namespace TimerApp
         }
 
         // ---------- Going back to an older version ----------
-        // The warning lines (Lang keys) shown before another version is installed. Empty for this or a newer version.
-        public static List<string> VersionWarnings(string tag, string current, bool win7)
+        // What each version of Timer can do (from the history of the releases)
+        public class VersionFacts
+        {
+            public string Kind;          // "batch" (2.x), "ps" (3.0 PowerShell window), "psexe" (3.1 - 8.1 .exe), "cs" (9.0 and newer)
+            public bool SelfUpdate;      // its own update check (4.2)
+            public bool Startup;         // start with Windows, install, Windows apps entry (5.0)
+            public bool TrayArg;         // starts in the tray with /tray (7.0)
+            public bool Undo;            // Undo update and the safe update check (7.0)
+            public bool Win7;            // runs on Windows 7 without PowerShell (9.0)
+            public string[] Langs;       // languages it has
+        }
+        public static VersionFacts Facts(Version v)
+        {
+            var f = new VersionFacts();
+            f.Kind = v < new Version(3, 0) ? "batch" : v < new Version(3, 1) ? "ps" : v < new Version(9, 0) ? "psexe" : "cs";
+            f.SelfUpdate = v >= new Version(4, 2);
+            f.Startup = v >= new Version(5, 0);
+            f.TrayArg = v >= new Version(7, 0);
+            f.Undo = v >= new Version(7, 0);
+            f.Win7 = v >= new Version(9, 0);
+            f.Langs = v < new Version(4, 0) ? new[] { "en" }
+                : v < new Version(8, 0) ? new[] { "en", "tr", "de", "ru", "zh" }
+                : v < new Version(8, 1) ? new[] { "en", "tr", "de", "ru", "zh", "es", "fr" }
+                : new[] { "en", "tr", "de", "ru", "zh", "es", "fr", "it", "pt", "ja" };
+            return f;
+        }
+
+        // What happens when Timer {tag} is installed instead of {current}: Lang keys of the lines to show.
+        // lang: the language in use; startup: Timer starts with Windows; installed: in Windows apps
+        public static List<string> VersionWarnings(string tag, string current, bool win7, string lang = "en", bool startup = false, bool installed = false)
         {
             var list = new List<string>();
             Version t = ParseVersion(tag), c = ParseVersion(current);
-            if (t == null || c == null || t >= c) return list;
+            if (t == null || c == null) return list;
+            if (t == c) { list.Add("verReinstall"); return list; }
+            if (t > c) return list;   // a newer version: a normal update
+            var f = Facts(t);
             list.Add("verNoSupport");
-            if (t < new Version(4, 2)) list.Add("verNoUpdLine");        // no updater before 4.2
-            if (t < new Version(3, 0)) { list.Add("verBatchSettings"); list.Add("verBatchFiles"); }   // batch versions do not read timer.json
-            else list.Add("verNewLost");
-            if (t < new Version(4, 0)) list.Add("verVia60");            // 2.3 - 3.1: back only through 6.0
-            if (win7 && t < new Version(9, 0)) list.Add("verNoWin7");   // PowerShell versions
+            list.Add(f.SelfUpdate ? "verUpdBack" : "verNoUpdLine");      // no updater before 4.2
+            if (f.Kind == "batch")
+            {
+                list.Add("verBatchSettings"); list.Add("verBatchFiles");
+                list.Add("verVia60");                                     // its config.bat comes over only through 6.0
+            }
+            else list.Add("verSettingsKept");                             // settings it does not know are kept for the way back
+            if (Array.IndexOf(f.Langs, lang) < 0) list.Add("verNoLang");
+            if (startup && !f.Startup) list.Add("verStartupOff");
+            else if (startup && !f.TrayArg) list.Add("verStartupWindow");
+            if (installed && !f.Startup) list.Add("verNoUninstall");
+            if (win7 && !f.Win7) list.Add("verNoWin7");                  // PowerShell versions
             return list;
         }
 
-        // Settings of 3.1 or older (or the batch files of 2.x) were found: only Timer 6.0 takes them over
-        public static bool NeedsRouteVia60(string previous, bool batchFiles)
+        // Files of the batch version (2.x) were found and there are no settings of a newer version yet:
+        // only Timer 6.0 takes them over (after a trip to 2.3 the settings of the newer version are still there)
+        public static bool NeedsRouteVia60(bool hasSettings, bool batchFiles)
         {
-            Version p = ParseVersion(previous);
-            if (p != null) return p < new Version(4, 0);
-            return batchFiles;
+            return batchFiles && !hasSettings;
+        }
+
+        // ---------- Back from an older version ----------
+        // Settings the older version did not know (so it left them out) come back from the copy made before the switch
+        static readonly string[] NoMerge = { "lastVersion", "lidRestore" };
+        public static List<string> MergeSettings(IDictionary<string, object> current, IDictionary<string, object> backup)
+        {
+            var added = new List<string>();
+            if (current == null || backup == null) return added;
+            foreach (var kv in backup)
+                if (!current.ContainsKey(kv.Key) && Array.IndexOf(NoMerge, kv.Key) < 0) { current[kv.Key] = kv.Value; added.Add(kv.Key); }
+            return added;
+        }
+        // The same for each profile (matched by name); profiles deleted in the older version stay deleted
+        public static int MergeProfiles(IList current, IList backup)
+        {
+            int n = 0;
+            if (current == null || backup == null) return 0;
+            foreach (object o in current)
+            {
+                var p = o as IDictionary<string, object>;
+                if (p == null) continue;
+                foreach (object b in backup)
+                {
+                    var q = b as IDictionary<string, object>;
+                    if (q == null || Json.Str(q, "name") != Json.Str(p, "name")) continue;
+                    foreach (var kv in q) if (!p.ContainsKey(kv.Key)) { p[kv.Key] = kv.Value; n++; }
+                    break;
+                }
+            }
+            return n;
         }
 
         // Newest version first; tags that are not versions go last

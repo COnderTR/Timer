@@ -311,6 +311,7 @@ namespace TimerApp
         // ============================================================
         public void Prepare()
         {
+            ComeBackFromOlder();   // before settings and profiles are read
             ImportRecentLog();
             ImportProfiles();
             Saved = ReadSettingsFile(SettingsFile);
@@ -435,7 +436,9 @@ namespace TimerApp
                     ShowInfo(TF("setupFailed", ex.Message));
                 }
             }
-            // Updated from 3.1 or older: their settings come over only through Timer 6.0
+            // Back from an older version: say what came back
+            if (BackCount > 0) ShowBalloon(TF("settingsBack", BackFrom));
+            // Files of the batch version (2.x): they come over only through Timer 6.0
             if (!TestMode && !OldDataAsked && OfferRouteVia60()) return;
             // Updated from an older version: show everything that is new since then (once)
             if (Saved != null && !TestMode)

@@ -250,28 +250,44 @@ namespace TimerApp
             }
         }
 
-        public static int PickVersion(MainForm m, List<IDictionary<string, object>> rels)
+        // The list of versions, with what each one is, what happens when it is installed and what is new in it
+        public static int PickVersion(MainForm m, List<IDictionary<string, object>> rels, Func<int, string> details, string note)
         {
-            using (var f = MainForm.NewDialog(m.T("versions"), 400, 170))
+            using (var f = MainForm.NewDialog(m.T("versions"), 620, 440))
             {
-                var l = C<Label>(12, 10, 376, 70, m.T("verText"));
-                var c = C<ComboBox>(12, 86, 376, 24);
-                c.DropDownStyle = ComboBoxStyle.DropDownList;
+                var l = C<Label>(12, 8, 596, 44, note ?? m.T("verText"));
+                var list = C<ListBox>(12, 56, 170, 332);
+                list.IntegralHeight = false;
                 foreach (var r in rels)
                 {
                     string tag = Json.Str(r, "tag_name").TrimStart('v', 'V');
-                    string mark = (tag == MainForm.Version ? "  <" : "") + (!MainForm.HasExe(r) ? "  " + m.T("verBatchTag") : MainForm.CanSelfUpdate(tag) ? "" : "  " + m.T("verNoUpd"));
-                    string pub = Json.Str(r, "published_at");
-                    c.Items.Add(string.Format("{0}   ({1}){2}", Json.Str(r, "name"), pub.Length >= 10 ? pub.Substring(0, 10) : pub, mark));
+                    string mark = tag == MainForm.Version ? "  <" : !MainForm.HasExe(r) ? "  " + m.T("verBatchTag") : MainForm.CanSelfUpdate(tag) ? "" : "  " + m.T("verNoUpd");
+                    list.Items.Add("Timer " + tag + mark);
                 }
-                c.SelectedIndex = 0;
-                var ok = C<RoundButton>(178, 124, 110, 32, m.T("verInstall"));
-                var no = C<RoundButton>(293, 124, 95, 32, m.T("cancel"));
+                var info = C<TextBox>(190, 56, 418, 332);
+                info.Multiline = true; info.ReadOnly = true; info.ScrollBars = ScrollBars.Vertical; info.WordWrap = true;
+                var ok = C<RoundButton>(383, 398, 130, 32, m.T("verInstall"));
+                var no = C<RoundButton>(518, 398, 90, 32, m.T("cancel"));
                 ok.DialogResult = DialogResult.OK; no.DialogResult = DialogResult.Cancel;
-                f.Controls.AddRange(new Control[] { l, c, ok, no });
+                list.SelectedIndexChanged += (s, e) =>
+                {
+                    int i = list.SelectedIndex;
+                    if (i < 0) return;
+                    try { info.Text = details(i); } catch (Exception ex) { info.Text = ex.Message; }
+                    info.SelectionStart = 0; info.ScrollToCaret();
+                    string tag = Json.Str(rels[i], "tag_name").TrimStart('v', 'V');
+                    ok.Text = tag == MainForm.Version ? m.T("verReinstallBtn") : m.TF("verInstallTag", tag);
+                };
+                list.DoubleClick += (s, e) => { if (list.SelectedIndex >= 0) { f.DialogResult = DialogResult.OK; f.Close(); } };
+                // Start on the version after the one in use (the usual way back), else the newest
+                int cur = rels.FindIndex(r => Json.Str(r, "tag_name").TrimStart('v', 'V') == MainForm.Version);
+                list.SelectedIndex = cur >= 0 && cur + 1 < rels.Count ? cur + 1 : 0;
+                f.Controls.AddRange(new Control[] { l, list, info, ok, no });
                 f.AcceptButton = ok; f.CancelButton = no;
                 m.SetControlTheme(f);
-                return f.ShowDialog(m) == DialogResult.OK ? c.SelectedIndex : -1;
+                int pick = f.ShowDialog(m) == DialogResult.OK ? list.SelectedIndex : -1;
+                Log.Write("INFO", "UPDATE", "List of versions closed", new LD { { "chosen", pick < 0 ? "" : Json.Str(rels[pick], "tag_name") }, { "versions", rels.Count } });
+                return pick;
             }
         }
 

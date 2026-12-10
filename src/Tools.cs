@@ -120,7 +120,11 @@ namespace TimerApp
             if (!AskYesNo(TF("deleteQ", Root), MessageBoxIcon.Warning)) return;
             Log.Write("INFO", "TOOLS", "Deleting Timer and its files", new LD { { "folder", Root }, { "installed", IsInstalled() } });
             var paths = new[] { "Timer.exe", "Timer.ps1", "Timer.bat", "timer.ico", "timer.json", "timer.json.bak", "profiles.json",
-                "timer.log", "timer.log.1", "timer.log.2", "timer.log.3", "timer.history.log", "Timer.exe.old" }.Select(f => Path.Combine(Root, f)).ToList();
+                "timer.log", "timer.log.1", "timer.log.2", "timer.log.3", "timer.history.log", "Timer.exe.old",
+                // the batch version 2.3 (installed from "Other versions")
+                "cmdhelper.bat", "configuration.bat", "credits.bat", "deletimer.bat", "info.bat", "timermenu.bat", "tts.vbs", "updateinf.bat", "config.bat", "rtp" }
+                .Select(f => Path.Combine(Root, f)).ToList();
+            try { if (Directory.Exists(VersionsDir)) Directory.Delete(VersionsDir, true); } catch { }
             paths.Insert(0, ExePath);
             StartCleanupAfterExit(paths, Root, false);
             Log.NoLog = true;
@@ -300,7 +304,7 @@ namespace TimerApp
             lblStatus.Text = TF("updDownloading", tag);
             Cursor = Cursors.WaitCursor;
             btnUpdate.Enabled = false;
-            RunBackground(() => Web(url, nw, 30000), (file, err, ms) =>
+            Action<object, string, long> done = (file, err, ms) =>
             {
                 Cursor = Cursors.Default;
                 btnUpdate.Enabled = true;
@@ -311,6 +315,7 @@ namespace TimerApp
                     string actual = FileSha256(nw);
                     Log.Write("INFO", "UPDATE", "Download finished", new LD { { "bytes", new FileInfo(nw).Length }, { "ms", ms }, { "sha256", actual }, { "matches", actual == expected } });
                     if (actual != expected) throw new Exception(T("updBadHash"));
+                    SaveToCache(nw, tag, actual);
                     // Timer.exe is in use, so a small script swaps the file after Timer closes, then starts it
                     string cmdFile = Path.Combine(Path.GetTempPath(), "timer_update.cmd");
                     StartScript(cmdFile, Core.UpdateScriptLines(target, nw, tag, Process.GetCurrentProcess().Id));
@@ -326,12 +331,28 @@ namespace TimerApp
                 }
                 Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", true } });
                 var tv = Core.ParseVersion(tag);
+                PrepareSwitch(tag);
                 OmitLastVersion = tv != null && tv < new System.Version(7, 1);
                 if (beforeClose != null) beforeClose(); else SaveSettings();
                 ExitReason = "update to " + tag;
                 Deleted = true;   // close without questions
                 Close();
-            });
+            };
+            // A copy saved on this PC with the same SHA-256 needs no download
+            string cached = CacheFile(tag);
+            try
+            {
+                if (File.Exists(cached) && FileSha256(cached) == expected)
+                {
+                    File.Copy(cached, nw, true);
+                    Log.Write("INFO", "UPDATE", "Saved copy used, no download", new LD { { "tag", tag }, { "file", cached } });
+                    done(nw, null, 0);
+                    return;
+                }
+            }
+            catch (Exception e) { Log.Write("WARN", "UPDATE", "Saved copy could not be used", Log.Error(e)); }
+            if (url == "") { done(null, T("verOffline"), 0); return; }
+            RunBackground(() => Web(url, nw, 30000), done);
         }
 
         // The batch versions (2.x) come as a zip: their files go next to Timer.exe and the shortcuts open Timer.bat.
@@ -380,8 +401,6 @@ namespace TimerApp
                     foreach (string lnk in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Timer.lnk"),
                                                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk") })
                         if (File.Exists(lnk)) NewShortcut(lnk, bat, ExePath);
-                    // The batch version cannot start with Windows
-                    if (IsStartup()) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue("CanOnderTimer", false); } catch { } }
                 }
                 catch (Exception e)
                 {
@@ -392,6 +411,7 @@ namespace TimerApp
                 }
                 finally { try { File.Delete(zip); } catch { } }
                 Log.Write("INFO", "UPDATE", "UPDATE to " + tag, new LD { { "from", Version }, { "to", tag }, { "exe", false }, { "files", files }, { "folder", Root } });
+                PrepareSwitch(tag);
                 OmitLastVersion = true;
                 SaveSettings();
                 try { Process.Start(new ProcessStartInfo(bat) { WorkingDirectory = Root, UseShellExecute = true }); }
@@ -431,22 +451,140 @@ namespace TimerApp
 
         public static bool IsWin7 { get { var v = Environment.OSVersion.Version; return v.Major == 6 && v.Minor <= 1; } }
 
-        // What changes when going back to this version, and the question to go on
-        bool AskOtherVersion(IDictionary<string, object> rel, string tag)
+        // ============================================================
+        //  Other versions: saved copies, settings for the way back
+        // ============================================================
+        public static string VersionsDir { get { return Path.Combine(Root, "versions"); } }
+        static string SwitchFile { get { return Path.Combine(VersionsDir, "switch.json"); } }
+        static string CacheFile(string tag) { return Path.Combine(VersionsDir, "Timer-" + tag + ".exe"); }
+
+        // Every checked download stays in "versions", so going back and forth needs no download (and works offline)
+        void SaveToCache(string file, string tag, string sha)
         {
-            var keys = Core.VersionWarnings(tag, Version, IsWin7);
-            bool exe = HasExe(rel);
-            if (keys.Count == 0 && exe) return true;
-            var sb = new StringBuilder(TF("verHead", tag));
-            sb.Append("\n\n");
-            foreach (string k in keys) sb.Append(T(k)).Append("\n");
-            sb.Append("\n").Append(TF("verAnyway", tag));
-            bool yes = AskYesNo(sb.ToString(), MessageBoxIcon.Warning);
-            Log.Write("INFO", "UPDATE", "Warnings for another version shown", new LD { { "tag", tag }, { "warnings", keys }, { "has_exe", exe }, { "go_on", yes } });
-            return yes;
+            try
+            {
+                Directory.CreateDirectory(VersionsDir);
+                string c = CacheFile(tag);
+                if (File.Exists(c) && FileSha256(c) == sha) return;
+                File.Copy(file, c, true);
+                Log.Write("DEBUG", "UPDATE", "Copy saved for later", new LD { { "tag", tag }, { "file", c } });
+            }
+            catch (Exception e) { Log.Write("WARN", "UPDATE", "Copy could not be saved", Log.Error(e)); }
         }
 
-        // Settings of Timer 3.1 or older (or the batch files of 2.x): only Timer 6.0 takes them over.
+        // Before another version takes over: keep this version (exe and settings) for the way back,
+        // and set "Start with Windows" and the Windows apps entry for what that version can do
+        void PrepareSwitch(string tag)
+        {
+            System.Version t = Core.ParseVersion(tag), c = Core.ParseVersion(Version);
+            if (t == null || c == null || t == c) return;
+            try
+            {
+                Directory.CreateDirectory(VersionsDir);
+                if (!File.Exists(CacheFile(Version))) SaveToCache(ExePath, Version, FileSha256(ExePath));
+                bool startup = IsStartup();
+                if (t < c)
+                {
+                    SaveSettings();
+                    if (File.Exists(SettingsFile)) File.Copy(SettingsFile, Path.Combine(VersionsDir, "settings-before.json"), true);
+                    if (File.Exists(ProfileFile)) File.Copy(ProfileFile, Path.Combine(VersionsDir, "profiles-before.json"), true);
+                    // An older switch that was never come back from keeps its "from" (the newest settings)
+                    var old = File.Exists(SwitchFile) ? Json.Parse(File.ReadAllText(SwitchFile)) as IDictionary<string, object> : null;
+                    var info = new OrderedDict { { "from", Version }, { "to", tag }, { "at", DateTime.Now.ToString("o") },
+                        { "startup", startup || (old != null && Json.Bool(old, "startup")) } };
+                    File.WriteAllText(SwitchFile, Json.Write(info), new UTF8Encoding(false));
+                    var f = Core.Facts(t);
+                    if (startup && !f.Startup) SetStartup(false);   // it has no such setting, so it could not be turned off there
+                    else if (startup && !f.TrayArg)
+                        using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue("CanOnderTimer", "\"" + ExePath + "\"");
+                }
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true)) if (k != null) k.SetValue("DisplayVersion", tag);
+                Log.Write("INFO", "UPDATE", "Ready for another version", new LD { { "from", Version }, { "to", tag }, { "settings_kept", t < c }, { "startup", startup } });
+            }
+            catch (Exception e) { Log.Write("WARN", "UPDATE", "Preparing for another version failed", Log.Error(e)); }
+        }
+
+        // Back from an older version: what it did not know comes back (called before settings and profiles are read)
+        public string BackFrom = "";
+        public int BackCount;
+        void ComeBackFromOlder()
+        {
+            if (!File.Exists(SwitchFile)) return;
+            try
+            {
+                var info = Json.Parse(File.ReadAllText(SwitchFile)) as IDictionary<string, object>;
+                System.Version from = Core.ParseVersion(Json.Str(info, "from")), cur = Core.ParseVersion(Version);
+                if (from == null || cur == null || cur < from) return;   // still on an older version than the one left
+                var added = new List<string>();
+                int pf = 0;
+                string sb = Path.Combine(VersionsDir, "settings-before.json"), pb = Path.Combine(VersionsDir, "profiles-before.json");
+                var now = ReadSettingsFile(SettingsFile);
+                var before = File.Exists(sb) ? ReadSettingsFile(sb) : null;
+                if (now != null && before != null)
+                {
+                    added = Core.MergeSettings(now, before);
+                    if (added.Count > 0) File.WriteAllText(SettingsFile, Json.Write(now), new UTF8Encoding(true));
+                }
+                if (File.Exists(ProfileFile) && File.Exists(pb))
+                {
+                    var pn = Json.Parse(File.ReadAllText(ProfileFile).TrimStart('\uFEFF')) as IList;
+                    var po = Json.Parse(File.ReadAllText(pb).TrimStart('\uFEFF')) as IList;
+                    pf = Core.MergeProfiles(pn, po);
+                    if (pf > 0) File.WriteAllText(ProfileFile, Json.Write(pn), new UTF8Encoding(true));
+                }
+                bool startup = Json.Bool(info, "startup");
+                if (startup) SetStartup(true);   // back on, with /tray again
+                // The batch version had the shortcuts open Timer.bat, and Windows apps shows the version in use
+                var to = Core.ParseVersion(Json.Str(info, "to"));
+                if (to != null && Core.Facts(to).Kind == "batch")
+                    foreach (string lnk in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Timer.lnk"),
+                                                   Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Timer.lnk") })
+                        if (File.Exists(lnk)) try { NewShortcut(lnk, ExePath); } catch { }
+                using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true)) if (k != null) k.SetValue("DisplayVersion", Version);
+                BackFrom = Json.Str(info, "to"); BackCount = added.Count + pf;
+                Log.Write("INFO", "UPDATE", "Back from an older version", new LD { { "left", Json.Str(info, "from") }, { "went_to", BackFrom },
+                    { "since", Json.Str(info, "at") }, { "settings_back", added }, { "profile_fields_back", pf }, { "startup_back", startup } });
+                foreach (string f in new[] { SwitchFile, sb, pb }) try { File.Delete(f); } catch { }
+            }
+            catch (Exception e) { Log.Write("WARN", "UPDATE", "Settings of the way back could not be read", Log.Error(e)); }
+        }
+
+        // The text beside the list of versions: what it is, what happens, what is new in it
+        string VersionDetails(IDictionary<string, object> rel, string newest, bool offline)
+        {
+            string tag = TagOf(rel);
+            var v = Core.ParseVersion(tag);
+            var sb = new StringBuilder();
+            string pub = Json.Str(rel, "published_at");
+            long size = 0;
+            foreach (IDictionary<string, object> a in Json.List(rel, "assets"))
+                if (Json.Str(a, "name") == "Timer.exe" || Json.Str(a, "name").EndsWith(".zip")) { object o = Json.Get(a, "size"); if (o != null) size = Convert.ToInt64(o); }
+            sb.Append("Timer ").Append(tag);
+            if (pub.Length >= 10) sb.Append("  ·  ").Append(pub.Substring(0, 10));
+            if (v != null) sb.Append("  ·  ").Append(T("verKind_" + Core.Facts(v).Kind));
+            if (size > 0) sb.Append("  ·  ").Append((size / 1048576.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append(" MB");
+            var marks = new List<string>();
+            if (tag == Version) marks.Add(T("verNowTag"));
+            if (tag == newest) marks.Add(T("verNewestTag"));
+            if (File.Exists(CacheFile(tag))) marks.Add(T("verCachedTag"));
+            if (marks.Count > 0) sb.Append("\r\n").Append(string.Join("  ·  ", marks));
+            var keys = Core.VersionWarnings(tag, Version, IsWin7, LangCode, IsStartup(), IsInstalled());
+            if (keys.Count > 0)
+            {
+                sb.Append("\r\n\r\n").Append(T("verWhat")).Append("\r\n");
+                string langName = Lang.Names[Math.Max(0, Array.IndexOf(Lang.Codes, LangCode))];
+                foreach (string k in keys) sb.Append(TF(k, tag, langName, Version)).Append("\r\n");
+            }
+            string body = Json.Str(rel, "body").Trim();
+            if (body != "")
+            {
+                if (body.Length > 2500) body = body.Substring(0, 2500) + " ...";
+                sb.Append("\r\n").Append(TF("verNotes", tag)).Append("\r\n").Append(body.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+            }
+            return sb.ToString();
+        }
+
+        // The batch files of 2.x (config.bat, profiles\*.bat): only Timer 6.0 takes them over.
         // Offers to go to 6.0 first (asked once). True when 6.0 is being installed.
         bool OfferRouteVia60()
         {
@@ -454,7 +592,7 @@ namespace TimerApp
             bool batch = File.Exists(Path.Combine(Root, "config.bat"));
             try { batch = batch || (Directory.Exists(pf) && Directory.GetFiles(pf, "*.bat").Length > 0); } catch { }
             string prev = Saved == null ? "" : Core.GetPreviousVersion(Json.Str(Saved, "lastVersion"), Log.Recent, Saved.Keys, Version);
-            if (!Core.NeedsRouteVia60(prev, batch)) return false;
+            if (!Core.NeedsRouteVia60(Saved != null, batch)) return false;
             OldDataAsked = true;
             bool yes = AskYesNo(T("oldDataQ"));
             Log.Write("INFO", "UPDATE", "Old settings found, Timer 6.0 offered", new LD { { "previous", prev }, { "batch_files", batch }, { "install_6_0", yes } });
@@ -481,35 +619,71 @@ namespace TimerApp
             return true;
         }
 
+        // The versions saved in "versions" (used when GitHub cannot be reached)
+        List<IDictionary<string, object>> CachedReleases()
+        {
+            var list = new List<IDictionary<string, object>>();
+            try
+            {
+                if (!Directory.Exists(VersionsDir)) return list;
+                foreach (string f in Directory.GetFiles(VersionsDir, "Timer-*.exe"))
+                {
+                    string tag = Path.GetFileNameWithoutExtension(f).Substring(6);
+                    if (Core.ParseVersion(tag) == null) continue;
+                    var asset = new OrderedDict { { "name", "Timer.exe" }, { "digest", "sha256:" + FileSha256(f) }, { "browser_download_url", "" }, { "size", new FileInfo(f).Length } };
+                    list.Add(new OrderedDict { { "tag_name", "v" + tag }, { "name", "Timer " + tag }, { "published_at", File.GetLastWriteTime(f).ToString("yyyy-MM-dd") },
+                        { "body", "" }, { "assets", new List<object> { asset } } });
+                }
+            }
+            catch (Exception e) { Log.Write("WARN", "UPDATE", "Saved copies could not be listed", Log.Error(e)); }
+            return list;
+        }
+
         public void ShowVersions()
         {
-            if (State != "idle") { ShowInfo(T("stopFirst")); return; }
+            if (State != "idle" || Extras.Count > 0) { ShowInfo(T("stopFirst")); return; }
             btnVersions.Enabled = false;
             Log.Write("INFO", "UPDATE", "Loading the list of versions");
             RunBackground(() => Web("https://api.github.com/repos/" + Repo + "/releases?per_page=50", null, 10000), (res, err, ms) =>
             {
                 btnVersions.Enabled = true;
                 string json = res as string;
-                if (err != null || string.IsNullOrEmpty(json)) { Log.Write("WARN", "UPDATE", "List of versions failed", new LD { { "error", err } }); ShowInfo(TF("updFailed", err)); return; }
                 var rels = new List<IDictionary<string, object>>();
-                try
+                bool offline = err != null || string.IsNullOrEmpty(json);
+                if (!offline)
                 {
-                    foreach (object o in (IList)Json.Parse(json))
+                    try
                     {
-                        var r = o as IDictionary<string, object>;
-                        if (r != null && Json.Str(r, "tag_name") != "" && !Json.Bool(r, "draft")) rels.Add(r);
+                        foreach (object o in (IList)Json.Parse(json))
+                        {
+                            var r = o as IDictionary<string, object>;
+                            if (r != null && Json.Str(r, "tag_name") != "" && !Json.Bool(r, "draft") && !Json.Bool(r, "prerelease")) rels.Add(r);
+                        }
                     }
+                    catch (Exception e) { Log.Write("WARN", "UPDATE", "List of versions could not be read", Log.Error(e)); offline = true; }
                 }
-                catch (Exception e) { Log.Write("WARN", "UPDATE", "List of versions could not be read", Log.Error(e)); }
-                if (rels.Count == 0) return;
+                if (offline)
+                {
+                    // No connection: the copies saved on this PC can still be installed
+                    Log.Write("WARN", "UPDATE", "List of versions failed, saved copies shown", new LD { { "error", err } });
+                    rels = CachedReleases();
+                    if (rels.Count == 0) { ShowInfo(TF("updFailed", err ?? "?")); return; }
+                }
                 // GitHub lists the releases in the order they were made: sort by version, newest first
                 rels.Sort((a, b) => Core.CompareTags(Json.Str(a, "tag_name"), Json.Str(b, "tag_name")));
-                int pick = Dialogs.PickVersion(this, rels);
+                string newest = offline ? "" : TagOf(rels[0]);
+                int pick = Dialogs.PickVersion(this, rels, i => VersionDetails(rels[i], newest, offline), offline ? T("verOffline") : null);
                 if (pick < 0) return;
                 var rel = rels[pick];
                 string tag = TagOf(rel);
-                if (!AskOtherVersion(rel, tag)) return;
-                Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version }, { "batch", !HasExe(rel) } });
+                var keys = Core.VersionWarnings(tag, Version, IsWin7, LangCode, IsStartup(), IsInstalled());
+                // A harder way back (no updater, or the batch version): one more question
+                if ((keys.Contains("verNoUpdLine") || keys.Contains("verBatchSettings")) && !AskYesNo(TF("verAnyway", tag), MessageBoxIcon.Warning))
+                {
+                    Log.Write("INFO", "UPDATE", "Other version not installed after the warning", new LD { { "tag", tag } });
+                    return;
+                }
+                Log.Write("INFO", "UPDATE", "Other version chosen", new LD { { "tag", tag }, { "current", Version }, { "batch", !HasExe(rel) }, { "warnings", keys }, { "offline", offline } });
                 if (HasExe(rel)) InstallUpdate(rel, tag); else InstallBatch(rel, tag);
             });
         }
