@@ -10,6 +10,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Media;
+using System.Net;
 using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -211,6 +212,11 @@ namespace TimerApp
                     Log.Write("INFO", "CMD", "Part is a message", new LD { { "part", n }, { "of", parts.Count }, { "text", m.Groups[1].Value } });
                     ShowPopup(m.Groups[1].Value, "Timer", true, command);
                 }
+                else if ((m = Regex.Match(part, @"^PHONE:\s*(.*)$", RegexOptions.IgnoreCase)).Success)
+                {
+                    Log.Write("INFO", "CMD", "Part is a phone notification", new LD { { "part", n }, { "of", parts.Count }, { "text", m.Groups[1].Value } });
+                    NotifyPhone(m.Groups[1].Value, true);
+                }
                 else if ((m = Regex.Match(part, @"^SPEAK:\s*(.*)$", RegexOptions.IgnoreCase)).Success)
                 {
                     Log.Write("INFO", "CMD", "Part is a text to speak", new LD { { "part", n }, { "of", parts.Count }, { "text", m.Groups[1].Value } });
@@ -238,6 +244,42 @@ namespace TimerApp
         }
 
         static bool IsMsg(string part) { return part.StartsWith("MSG:", StringComparison.OrdinalIgnoreCase); }
+        // The text of the first MSG: part (for the phone notification)
+        static string MsgOf(string cmd, string fallback)
+        {
+            foreach (string p in Core.SplitCommands(cmd ?? ""))
+                if (IsMsg(p)) { string t = p.Substring(4).Trim(); if (t != "") return t; }
+            return fallback;
+        }
+
+        // ---------- Phone notification (ntfy.sh): the ntfy app on the phone shows it ----------
+        public static bool ValidTopic(string t) { return Regex.IsMatch(t ?? "", "^[A-Za-z0-9_-]{1,64}$"); }
+        public void NotifyPhone(string text, bool always = false)
+        {
+            string topic = txtTopic.Text.Trim();
+            if ((!chkPhone.Checked && !always) || !ValidTopic(topic) || TestMode) return;
+            string msg = string.IsNullOrWhiteSpace(text) ? T("endTimeNo") : text;
+            var sw = Stopwatch.StartNew();
+            RunBackground(() =>
+            {
+                try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; } catch { }
+                var req = (HttpWebRequest)WebRequest.Create("https://ntfy.sh/" + topic);
+                req.Method = "POST";
+                req.Timeout = 10000;
+                req.UserAgent = "Timer/" + Version;
+                req.Headers["Title"] = "Timer";
+                req.Headers["Tags"] = "alarm_clock";
+                byte[] body = Encoding.UTF8.GetBytes(msg);
+                req.ContentType = "text/plain; charset=utf-8";
+                req.ContentLength = body.Length;
+                using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);
+                using (var r = (HttpWebResponse)req.GetResponse()) return (int)r.StatusCode;
+            }, (res, err, ms) =>
+            {
+                Log.Write(err == null ? "INFO" : "WARN", "APP", err == null ? "Phone notification sent" : "Phone notification failed",
+                    new LD { { "topic", topic }, { "text", msg }, { "status", res }, { "error", err }, { "ms", sw.ElapsedMilliseconds } });
+            });
+        }
         static bool IsSpeak(string part) { return part.StartsWith("SPEAK:", StringComparison.OrdinalIgnoreCase); }
         static bool IsLoop(string part) { return part.Equals("LOOP", StringComparison.OrdinalIgnoreCase); }
 
@@ -432,7 +474,8 @@ namespace TimerApp
                 { "extras", extras }, { "skipVersion", SkipVersion }, { "lastVersion", Version }, { "askInstalled", AskInstalled }, { "oldDataAsked", OldDataAsked },
                 { "top", chkTop.Checked }, { "repeatAlarm", chkRepeat.Checked }, { "warnMin", (int)nudWarn.Value }, { "snoozeMin", (int)nudSnooze.Value },
                 { "askCancel", chkAskCancel.Checked }, { "closeToTray", chkCloseTray.Checked }, { "goalMin", (int)nudGoal.Value },
-                { "uiSize", (int)Math.Round(NormalScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore }, { "autoTheme", chkAutoTheme.Checked } };
+                { "uiSize", (int)Math.Round(NormalScale * 100) }, { "font", FontName }, { "fontPt", (int)FontPt }, { "lid", chkLid.Checked }, { "lidRestore", LidRestore }, { "autoTheme", chkAutoTheme.Checked },
+                { "phone", chkPhone.Checked }, { "phoneTopic", txtTopic.Text.Trim() } };
         }
 
         static OrderedDict FlatSettings(OrderedDict o)
@@ -533,6 +576,8 @@ namespace TimerApp
                 if (Has(o, "miniOpacity")) trkOpacity.Value = Math.Max(40, Math.Min(100, Json.Int(o, "miniOpacity")));
                 if (Has(o, "lid")) chkLid.Checked = Json.Bool(o, "lid");
                 if (Has(o, "autoTheme")) chkAutoTheme.Checked = Json.Bool(o, "autoTheme");
+                if (Has(o, "phoneTopic")) txtTopic.Text = Json.Str(o, "phoneTopic");
+                if (Has(o, "phone")) chkPhone.Checked = Json.Bool(o, "phone");
                 if (Has(o, "lidRestore")) LidRestore = Json.Str(o, "lidRestore");
                 if (LidRestore != "" && State == "idle") SetLid(false);   // Timer was closed while the lid setting was changed
                 {
@@ -656,6 +701,7 @@ namespace TimerApp
             btnCancel.Enabled = running;
             btnCancel.Text = mode == "STOPWATCH" ? T("stop") : T("cancel");
             menuCancel.Enabled = running;
+            menuStart.Enabled = !running;
             miniCancel.Enabled = running;
             SetStartStyle();
             UpdateThumbButtons();
@@ -1069,6 +1115,7 @@ namespace TimerApp
             Log.Write("DEBUG", "TIMER", "Timer end", new LD { { "run", RunId }, { "mode", RunMode }, { "parts", parts.Count }, { "message", isMsg },
                 { "windows_commands", runs }, { "loop", loop }, { "popup", chkPopup.Checked }, { "text", text } });
             PlayAlarm(!loop && (chkPopup.Checked || isMsg));
+            if (!loop) NotifyPhone(isMsg ? MsgOf(cmd, text) : text);
             if (chkPopup.Checked && !isMsg) ShowPopup(text, "Timer", !loop, cmd);
             else if (!chkPopup.Checked) ShowBalloon(text);
             if (cmd != "") TimerLog("RUN    " + cmd, new LD { { "parts", parts.Count }, { "loop", loop } });
@@ -1115,6 +1162,7 @@ namespace TimerApp
                 {
                     TimerLog("POMODORO finished: " + Done + " work rounds", new LD { { "rounds", rounds } });
                     PlayAlarm(true);
+                    NotifyPhone(TF("pomoFinished", Done));
                     ShowPopup(TF("pomoFinished", Done), "Pomodoro");
                     lblStatus.Text = TF("pomoFinished", Done);
                     SetTimeText("00:00", Pal.Accent);
@@ -1690,6 +1738,7 @@ namespace TimerApp
                 bool hasMsg = Core.SplitCommands(x.Cmd).Any(IsMsg);
                 PlayAlarm(chkPopup.Checked || hasMsg);
                 string text = TF("exDone", x.Name);
+                NotifyPhone(hasMsg ? MsgOf(x.Cmd, text) : text);
                 if (!hasMsg)
                 {
                     if (chkPopup.Checked) ShowPopup(text, "Timer", true, x.Cmd); else ShowBalloon(text);

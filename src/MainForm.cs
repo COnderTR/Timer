@@ -148,7 +148,13 @@ namespace TimerApp
         public Label lblUiSize, lblFont, lblFontSize;
         public Label lblLanguage, lblAccent, lblVolume, lblVolumeVal, lblMiniSize, lblOpacity, lblOpacityVal, lblMelody, lblWarn, lblSnooze, lblGoal;
         public ComboBox cmbLanguage, cmbAccent, cmbMiniSize, cmbMelody, cmbUiSize, cmbFont, cmbFontSize;
-        public CheckBox chkLid, chkAutoTheme;
+        public CheckBox chkLid, chkAutoTheme, chkPhone;
+        public GroupBox grpPhone;
+        public Label lblTopic, lblPhoneHelp;
+        public TextBox txtTopic;
+        public Button btnPhoneTest;
+        public LinkLabel lnkNtfy;
+        public ToolStripItem menuStart;
         public CheckBox chkDark, chkGame, chkAwake, chkWake, chkUpdates, chkClickThrough, chkStartup, chkHotkeys, chkTop, chkRepeat, chkAskCancel, chkCloseTray;
         public TrackBar trkVolume, trkOpacity;
         public Button btnUpdate, btnSoundFile, btnExport, btnImport, btnUndoUpdate, btnVersions;
@@ -764,6 +770,17 @@ namespace TimerApp
             foreach (var c in new[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray }) c.AutoEllipsis = true;
             foreach (var c in new[] { lblWarn, lblSnooze, lblGoal }) c.AutoEllipsis = true;
             grpAlerts.Controls.AddRange(new Control[] { chkTop, chkRepeat, chkAskCancel, chkCloseTray, lblWarn, nudWarn, lblSnooze, nudSnooze, lblGoal, nudGoal });
+            grpPhone = C<GroupBox>(10, 1246, 455, 150, "");
+            chkPhone = C<Toggle>(12, 22, 430, 22, "");
+            lblTopic = C<Label>(12, 56, 110, 20, "");
+            txtTopic = C<TextBox>(125, 53, 220, 24);
+            txtTopic.MaxLength = 64;
+            btnPhoneTest = C<RoundButton>(350, 51, 92, 28, "");
+            lblPhoneHelp = C<Label>(12, 86, 430, 34, "");
+            lnkNtfy = new LinkLabel { Text = "ntfy.sh", AutoSize = true, Location = new Point(S(12), S(122)) };
+            lnkNtfy.LinkClicked += (s, e) => { try { Process.Start("https://ntfy.sh/app"); } catch { } };
+            chkPhone.AutoEllipsis = true; lblTopic.AutoEllipsis = true;
+            grpPhone.Controls.AddRange(new Control[] { chkPhone, lblTopic, txtTopic, btnPhoneTest, lblPhoneHelp, lnkNtfy });
             grpLook = C<GroupBox>(10, 1088, 455, 152, "");
             lblUiSize = C<Label>(12, 26, 110, 20, "");
             cmbUiSize = C<ComboBox>(125, 23, 180, 24);
@@ -779,7 +796,7 @@ namespace TimerApp
             chkAutoTheme = C<Toggle>(12, 116, 430, 22, "");
             chkAutoTheme.AutoEllipsis = true;
             grpLook.Controls.AddRange(new Control[] { lblUiSize, cmbUiSize, lblFont, cmbFont, lblFontSize, cmbFontSize, chkAutoTheme });
-            tabTools.Controls.AddRange(new Control[] { grpSettings, grpMini, grpMore, grpAlerts, grpLook });
+            tabTools.Controls.AddRange(new Control[] { grpSettings, grpMini, grpMore, grpAlerts, grpLook, grpPhone });
         }
 
         void BuildMini()
@@ -811,6 +828,7 @@ namespace TimerApp
             tray = new NotifyIcon { Icon = AppIcon, Text = "Timer " + Version, Visible = true };
             trayMenu = new ContextMenuStrip();
             menuShow = trayMenu.Items.Add("Open");
+            menuStart = trayMenu.Items.Add("Start");
             menuMini = trayMenu.Items.Add("Mini");
             menuFull = trayMenu.Items.Add("Full screen");
             menuPause = trayMenu.Items.Add("Pause");
@@ -1065,6 +1083,8 @@ namespace TimerApp
             btnAddMin.Text = T("addMin");
             grpAlerts.Text = T("grpAlerts"); chkTop.Text = T("chkTop"); chkRepeat.Text = T("chkRepeat");
             chkAutoTheme.Text = T("chkAutoTheme");
+            grpPhone.Text = T("grpPhone"); chkPhone.Text = T("chkPhone"); lblTopic.Text = T("phoneTopic");
+            btnPhoneTest.Text = T("phoneTest"); lblPhoneHelp.Text = T("phoneHelp"); menuStart.Text = T("trayStart");
             grpLook.Text = T("grpLook"); lblUiSize.Text = T("uiSize"); lblFont.Text = T("fontName"); lblFontSize.Text = T("fontSize");
             tips.SetToolTip(cmbUiSize, T("uiSizeTip")); tips.SetToolTip(lblUiSize, T("uiSizeTip"));
             SetComboItems(cmbUiSize, UiScales.Select(k => (int)Math.Round(k * 100) + "%"), 2);

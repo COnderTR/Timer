@@ -207,6 +207,22 @@ namespace TimerApp
             menuFull.Click += (s, e) => { ShowMainWindow(); ShowFullScreen(); };
             menuPause.Click += (s, e) => SwitchPause();
             menuCancel.Click += (s, e) => StopTimer();
+            menuStart.Click += (s, e) => { if (State == "idle") StartTimer(); };
+            chkPhone.CheckedChanged += (s, e) =>
+            {
+                if (Loading) return;
+                // A topic nobody can guess is made the first time
+                if (chkPhone.Checked && !ValidTopic(txtTopic.Text.Trim()))
+                    txtTopic.Text = "timer-" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                RequestSave();
+            };
+            txtTopic.TextChanged += (s, e) => { if (!Loading) RequestSave(); };
+            btnPhoneTest.Click += (s, e) =>
+            {
+                if (!ValidTopic(txtTopic.Text.Trim())) txtTopic.Text = "timer-" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                NotifyPhone(T("phoneTestMsg"), true);
+                ShowBalloon(TF("phoneSent", txtTopic.Text.Trim()));
+            };
             menuAdd.Click += (s, e) => AddTimerTime(60);
             menuSub.Click += (s, e) => AddTimerTime(-60);
             menuExit.Click += (s, e) => { ExitReason = "tray menu Exit"; Close(); };
