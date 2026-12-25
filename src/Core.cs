@@ -482,7 +482,8 @@ namespace TimerApp
             string notDone = Path.Combine(dir, "timer.update-notdone");
             // Every step goes to timer.update.log; the next Timer start copies it into timer.log
             string ulog = Path.Combine(dir, "timer.update.log");
-            Func<string, string> say = t => "(echo [%date% %time%] " + t + ")>> \"" + ulog + "\"";
+            // No brackets in the text: a ")" would end the (echo ...) group
+            Func<string, string> say = t => "(echo [%date% %time%] " + t.Replace("(", "[").Replace(")", "]") + ")>> \"" + ulog + "\"";
             var lines = WaitLines(waitPid, 120);
             lines.Insert(1, say("script started, waiting for Timer " + waitPid + " to close"));
             lines.Add(say("old Timer closed after %n% s"));
@@ -521,7 +522,7 @@ namespace TimerApp
                 lines.Add("if %g% geq 5 goto back");
                 lines.Add("if %w% lss 60 goto check");
                 lines.Add(":back");
-                lines.Add(say("new version did not open (checks %w%, not running %g%), putting the old version back"));
+                lines.Add(say("new version did not open: checks %w%, not running %g%; putting the old version back"));
                 lines.Add(string.Format("del \"{0}\" >nul 2>&1", pending));
                 // Copy back; if that fails (file in use), try for half a minute, then move as a last way
                 lines.Add("set c=0");
