@@ -463,6 +463,18 @@ namespace TimerApp
             var bd = new LD();
             foreach (var kv in Boot) bd.Add(kv.Key, kv.Value);
             Log.Write("INFO", "APP", "Start times", bd);
+            // What the last update script did, step by step
+            string ulog = Path.Combine(Root, "timer.update.log");
+            if (File.Exists(ulog))
+            {
+                try
+                {
+                    foreach (string l in File.ReadAllLines(ulog, Oem))
+                        if (l.Trim() != "") Log.Write("INFO", "UPDATE", "Update script: " + l.Trim());
+                    File.Delete(ulog);
+                }
+                catch { }
+            }
             // An update to this version: it opened, so the update script does not go back
             string pending = Path.Combine(Root, "timer.update-pending");
             if (File.Exists(pending))

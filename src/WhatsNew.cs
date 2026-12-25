@@ -5,6 +5,7 @@ namespace TimerApp {
             "WHAT'S NEW IN 9.3\n" +
             "- Added phone notifications (Settings > Phone): when a timer ends, the free ntfy app on your phone shows it; commands can send one with PHONE: text\n" +
             "- Added \"Start (last settings)\" to the tray menu\n" +
+            "- Fixed: when a new version does not open, Timer puts the old version back by itself within seconds (and logs every step of the update)\n" +
             "\n" +
             "WHAT'S NEW IN 9.2\n" +
             "- Added window size: drag the window border (everything grows with it while you drag), maximize, or choose it in Settings > Appearance\n" +

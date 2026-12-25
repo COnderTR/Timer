@@ -479,9 +479,15 @@ namespace TimerApp
             string dir = Path.GetDirectoryName(target);
             string pending = Path.Combine(dir, "timer.update-pending");
             string failed = Path.Combine(dir, "timer.update-failed");
-            var lines = WaitLines(waitPid, 120);
             string notDone = Path.Combine(dir, "timer.update-notdone");
+            // Every step goes to timer.update.log; the next Timer start copies it into timer.log
+            string ulog = Path.Combine(dir, "timer.update.log");
+            Func<string, string> say = t => "(echo [%date% %time%] " + t + ")>> \"" + ulog + "\"";
+            var lines = WaitLines(waitPid, 120);
+            lines.Insert(1, say("script started, waiting for Timer " + waitPid + " to close"));
+            lines.Add(say("old Timer closed after %n% s"));
             lines.Add(string.Format("copy /y \"{0}\" \"{0}.old\" >nul 2>&1", target));
+            lines.Add("if errorlevel 1 (" + say("could not keep a copy of the old version") + ") else (" + say("old version kept as .old") + ")");
             // Timer.exe can stay in use a little longer (antivirus, another Timer): try again for a minute
             lines.Add("set m=0");
             lines.Add(":move");
@@ -489,27 +495,54 @@ namespace TimerApp
             lines.Add("set /a m+=1");
             lines.Add("if %m% lss 60 (ping -n 2 127.0.0.1 >nul & goto move)");
             // Still in use: the old version opens again and says so
+            lines.Add(say("new file still in use after 60 tries, old version stays"));
             lines.Add(string.Format("(echo {0})> \"{1}\"", tag, notDone));
             lines.Add(string.Format("start \"\" \"{0}\"", target));
             lines.Add("del \"%~f0\" & exit /b");
             lines.Add(":moved");
+            lines.Add(say("new version put in place"));
             Version v = ParseVersion(tag);
             if (v != null && v >= new Version(7, 0))
             {
                 // (echo x)> file: without the brackets "7.1>" would be read as "7." plus "1>"
                 lines.Add(string.Format("(echo {0})> \"{1}\"", tag, pending));
                 lines.Add(string.Format("start \"\" \"{0}\"", target));
+                lines.Add(say("new version started, waiting for its window"));
+                // A new version that closes at once (broken file) is found in a few seconds:
+                // no process with its name for 5 checks in a row
+                string image = Path.GetFileName(target);
                 lines.Add("set w=0");
+                lines.Add("set g=0");
                 lines.Add(":check");
                 lines.Add("ping -n 2 127.0.0.1 >nul");
                 lines.Add("set /a w+=1");
                 lines.Add(string.Format("if not exist \"{0}\" goto ok", pending));
+                lines.Add(string.Format("tasklist /fi \"IMAGENAME eq {0}\" 2>nul | find /i \"{0}\" >nul && set g=0 || set /a g+=1", image));
+                lines.Add("if %g% geq 5 goto back");
                 lines.Add("if %w% lss 60 goto check");
+                lines.Add(":back");
+                lines.Add(say("new version did not open (checks %w%, not running %g%), putting the old version back"));
                 lines.Add(string.Format("del \"{0}\" >nul 2>&1", pending));
-                lines.Add(string.Format("copy /y \"{0}.old\" \"{0}\" >nul 2>&1 && ((echo {1})> \"{2}\") && start \"\" \"{0}\"", target, tag, failed));
+                // Copy back; if that fails (file in use), try for half a minute, then move as a last way
+                lines.Add("set c=0");
+                lines.Add(":copyback");
+                lines.Add(string.Format("copy /y \"{0}.old\" \"{0}\" >nul 2>&1 && goto backdone", target));
+                lines.Add("set /a c+=1");
+                lines.Add("if %c% lss 30 (ping -n 2 127.0.0.1 >nul & goto copyback)");
+                lines.Add(string.Format("del /f /q \"{0}\" >nul 2>&1", target));
+                lines.Add(string.Format("move /y \"{0}.old\" \"{0}\" >nul 2>&1 && goto backdone", target));
+                lines.Add(say("could not put the old version back"));
+                lines.Add("del \"%~f0\" & exit /b");
+                lines.Add(":backdone");
+                lines.Add(say("old version back in place, starting it"));
+                lines.Add(string.Format("(echo {0})> \"{1}\"", tag, failed));
+                lines.Add(string.Format("start \"\" \"{0}\"", target));
+                lines.Add("goto end");
                 lines.Add(":ok");
+                lines.Add(say("new version opened fine"));
             }
             else lines.Add(string.Format("start \"\" \"{0}\"", target));
+            lines.Add(":end");
             lines.Add("del \"%~f0\"");
             return lines;
         }
