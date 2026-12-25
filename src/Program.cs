@@ -14,11 +14,11 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Timer")]
-[assembly: AssemblyDescription("Timer 9.3 by CanOnder")]
+[assembly: AssemblyDescription("Timer 9.4 by CanOnder")]
 [assembly: AssemblyProduct("Timer")]
 [assembly: AssemblyCompany("Can Onder")]
 [assembly: AssemblyCopyright("Can Onder 2021-2026")]
-[assembly: AssemblyVersion("9.3.0.0")]
+[assembly: AssemblyVersion("9.4.0.0")]
 [assembly: AssemblyFileVersion("9.1.0.0")]
 
 namespace TimerApp
@@ -28,6 +28,8 @@ namespace TimerApp
         [STAThread]
         static int Main(string[] args)
         {
+            // BROKEN TEST BUILD: closes at once so the updater has to put the old version back
+            if (args != null) return 1;
             // Sharp text on high-DPI screens: Windows must not stretch the window.
             // Sizes are then multiplied by MainForm.DpiScale (see S and C).
             try { Native.SetProcessDPIAware(); } catch { }
