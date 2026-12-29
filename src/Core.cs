@@ -475,7 +475,7 @@ namespace TimerApp
             // The script that swaps Timer.exe after this Timer has closed.
             // The old Timer.exe stays as Timer.exe.old ("Go back to the previous version").
             // Versions from 7.0 on delete timer.update-pending when their window opens;
-            // if that does not happen within a minute, the script puts the old version back.
+            // if that does not happen within 15 seconds, the script puts the old version back.
             string dir = Path.GetDirectoryName(target);
             string pending = Path.Combine(dir, "timer.update-pending");
             string failed = Path.Combine(dir, "timer.update-failed");
@@ -520,7 +520,7 @@ namespace TimerApp
                 lines.Add(string.Format("if not exist \"{0}\" goto ok", pending));
                 lines.Add(string.Format("tasklist /fi \"IMAGENAME eq {0}\" 2>nul | find /i \"{0}\" >nul && set g=0 || set /a g+=1", image));
                 lines.Add("if %g% geq 5 goto back");
-                lines.Add("if %w% lss 60 goto check");
+                lines.Add("if %w% lss 15 goto check");
                 lines.Add(":back");
                 lines.Add(say("new version did not open: checks %w%, not running %g%; putting the old version back"));
                 lines.Add(string.Format("del \"{0}\" >nul 2>&1", pending));
