@@ -673,7 +673,10 @@ function start(d) {
 }
 window.claude?.hot?.snapshot(() => S);
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => {
+  /* Ana ekrandan yeniden öne gelince de yeni sürüme bak. */
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
+}).catch(() => {});
 }
 </script>
 </body>
