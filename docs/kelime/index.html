@@ -6,6 +6,8 @@
 <title>Kelime</title>
 <meta name="claude:search" content="Türkçe 5 harfli kelime tahmin oyunu: 6 hakta gizli kelimeyi bul ya da aynı anda 2, 4, 6, 8, 12 veya 16 kelime çöz, sınırsız oyna. Koyu ekran, yuvarlak köşeli kareler, yeşil ve sarı ipuçları, Türkçe Q klavye, istatistik ve paylaşım. Wordle benzeri kelime bulmaca.">
 <meta name="theme-color" content="#14151a">
+<meta name="author" content="Can Önder">
+<meta name="description" content="İnternetsiz oynanan Türkçe kelime oyunu. Can Önder yaptı.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -43,6 +45,10 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:
 .logo i.ok{background:var(--ok);color:#fff}.logo i.near{background:var(--near);color:#fff}
 #home h1{font:600 32px/1.05 var(--disp);margin:10px 0 0}
 #home p{margin:0 0 12px;color:var(--offtx)}
+#home footer{margin-top:auto;padding-top:14px;display:flex;justify-content:center;align-items:center;gap:6px;font-size:14px;color:var(--sub)}
+#home footer b{color:var(--offtx);font-weight:inherit}
+#home footer a{color:var(--sub);text-decoration:none;padding:12px 8px}
+#home footer a:hover{color:#fff}
 .mode{display:grid;grid-template-columns:52px 1fr auto;gap:14px;align-items:center;text-align:left;background:var(--btn);border-radius:18px;padding:14px 16px 14px 14px;width:100%}
 .mode b{display:block;font:600 18px/1.2 var(--disp)}
 .mode small{font-size:14px;color:var(--offtx)}
@@ -64,6 +70,11 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:
   <p>5 harfli gizli kelimeleri bul.</p>
   <button class="mode main" id="play"><span class="pic">1</span><span><b>Klasik</b><small id="playinfo">Tek kelime, 6 hak</small></span><svg width="22" height="22" viewBox="0 0 24 24" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></button>
   <div id="modes"></div>
+  <footer>
+    <span>© 2026 <b>Can Önder</b></span>
+    <a href="https://github.com/COnderTR" target="_blank" rel="noopener">GitHub</a>
+    <a href="https://condertr.github.io/Timer/" target="_blank" rel="noopener">Timer</a>
+  </footer>
 </main>
 
 <style>
