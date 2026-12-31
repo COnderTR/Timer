@@ -74,29 +74,38 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:
 .ttl h2{font:600 18px/1.15 var(--disp);margin:0}
 .ttl span{font-size:12px;letter-spacing:.12em;color:var(--sub);line-height:1.2;display:block;margin-top:2px}
 /* Ölçüler (--w kare eni, --h boyu, --gx/--gy aralıklar) layout() içinde ekrana göre hesaplanır. */
-#mid{flex:1;min-height:0;display:flex;flex-direction:column;margin:12px 0 10px}
+#mid{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;margin:12px 0 10px}
 #mid.one{margin-top:clamp(10px,3.2vh,40px)}
-.field{flex:1;min-height:0;display:flex;overflow:auto hidden;overscroll-behavior:contain;scrollbar-width:none}
-.field.pages{scroll-snap-type:x mandatory}
-.field::-webkit-scrollbar,.page::-webkit-scrollbar{display:none}
-.page{flex:0 0 100%;height:100%;overflow:hidden auto;scrollbar-width:none;scroll-snap-align:start;scroll-snap-stop:always;
-display:grid;grid-template-columns:repeat(var(--c),auto);justify-content:center;align-content:safe center;gap:var(--by) var(--bx)}
-.one .page{align-content:start}
-.board{display:grid;grid-template-columns:repeat(5,var(--w));grid-auto-rows:var(--h);gap:var(--gy) var(--gx);align-content:start}
-.multi .t{border-color:#363947}
-.multi .t.now{border-color:#5d6177}
-.done .t{opacity:.3}
-.done .t.hit{opacity:1}
+.field{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.field::-webkit-scrollbar{display:none}
+.grid{display:grid;grid-template-columns:repeat(var(--c),auto);justify-content:center;align-items:start;gap:8px;padding-bottom:2px}
+.board{display:grid;grid-template-columns:repeat(5,var(--w));grid-auto-rows:var(--h);gap:var(--gy) var(--gx);align-content:start;justify-content:center}
+.card{background:#191a20;border:1px solid #24252e;border-radius:15px;padding:0 9px 9px;cursor:pointer}
+.card.live{border-color:#4b4e60}
+.card header{height:24px;display:flex;align-items:center;justify-content:space-between;color:#7a7d92}
+.card header button{width:44px;height:24px;margin-left:-1px;display:grid;justify-content:start;align-content:center}
+.card header b{font:600 11px/1 var(--disp)}
+.card.won header{color:var(--ok)}.card.lost header{color:#e0716a}
+.multi .t{border-color:#3b3d4b}
+.multi .t.now{border-color:#666a82}
+.won.dim .t{opacity:.3}
+.won.dim .t.hit{opacity:1}
 #mid .t.miss{border-color:#fff;color:#fff}
-#strip{flex:none;display:flex;justify-content:center;gap:6px;width:100%;max-width:480px;margin:-8px auto 2px;padding:0 16px}
-#strip button{flex:1;max-width:calc(var(--k)*48px);padding:6px 0}
-#strip span{display:flex;height:30px;border-radius:9px;background:var(--off);overflow:hidden;font:600 13px/30px var(--disp);color:var(--offtx)}
-#strip i{flex:1;font-style:normal;text-align:center}
-#strip i+i{border-left:1px solid var(--bg)}
-#strip i.ok{background:var(--ok);color:#fff}
-#strip i.miss{background:#a94a45;color:#fff}
-#strip .cur span{box-shadow:0 0 0 2px #fff}
-#strip .cur i:not(.ok){color:#fff}
+/* Tek tahta görünümü */
+#fbar{flex:none;display:grid;grid-template-columns:36px 1fr 36px;align-items:center;width:100%;max-width:480px;margin:-4px auto 10px;padding:0 20px;text-align:center;font:600 15px/1 var(--disp);color:var(--offtx)}
+#fbar button{position:relative;width:36px;height:36px;border-radius:11px;background:var(--btn);color:#fff;display:grid;place-items:center}
+#fbar button::after,.nav::after{content:"";position:absolute;inset:-4px}
+.nav{position:absolute;top:50%;width:38px;height:38px;border-radius:50%;background:var(--btn);display:grid;place-items:center}
+#prev{right:calc(50% + var(--w)*2.5 + 26px)}#next{left:calc(50% + var(--w)*2.5 + 26px)}
+#dots{flex:none;display:flex;justify-content:center;gap:5px;height:24px;align-items:flex-end}
+#dots i{width:8px;height:8px;border-radius:9px;background:#33353f;transition:width .15s}
+#dots i.ok{background:#2a7a53}#dots i.miss{background:#a94a45}
+#dots i.cur{width:22px;background:var(--ok)}
+.focus,.focus .field{touch-action:pan-y}
+.focus .grid{display:block}
+.focus .card{display:none}
+.focus .card.sel{display:block;background:none;border:0;padding:0;cursor:default}
+.focus .card header{display:none}
 .t{position:relative;border-radius:var(--rad);border:var(--bw) solid var(--line);display:grid;place-items:center;font:600 var(--fs)/1 var(--disp)}
 #mid .t.f{border-color:#8a8fa8;animation:pop .1s}
 .t.off,.t.near,.t.ok{border:0;color:#fff}
@@ -141,8 +150,15 @@ display:grid;grid-template-columns:repeat(var(--c),auto);justify-content:center;
     </div>
   </header>
   <div id="mid">
-    <div id="strip" hidden></div>
+    <div id="fbar" hidden>
+      <button id="shrink" aria-label="Bütün tahtaları göster"><svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2.2"><path d="M20 4l-6 6M14 5v5h5M4 20l6-6M5 14h5v5"/></svg></button>
+      <span id="fname"></span>
+      <button id="fclose" aria-label="Kapat"><svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
     <div class="field" id="field"></div>
+    <button class="nav" id="prev" hidden aria-label="Önceki tahta"><svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="nav" id="next" hidden aria-label="Sonraki tahta"><svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2.4"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div id="dots" hidden aria-hidden="true"></div>
   </div>
   <div class="bottom">
     <div class="kb" id="kb"></div>
@@ -179,8 +195,9 @@ dialog p b{color:#fff}
   <div class="ex"><span class="t near">M</span><span>Harf kelimede var ama yeri yanlış.</span></div>
   <div class="ex"><span class="t off">F</span><span>Harf kelimede yok ya da kalan adedi bitti.</span></div>
   <div class="ex"><span class="t near">E<sup>2</sup></span><span>Köşedeki sayı, harfin gizli kelimede kaç kez geçtiğini gösterir.</span></div>
-  <p style="margin:4px 0 12px"><b>Çoklu oyunlar:</b> Yazdığın her tahmin bütün tablolara gider. Hak sayısı tablo sayısından 5 fazladır: 4'lüde 9, 16'lıda 21.</p>
-  <p>Tablolar ekrana sığmazsa sağa sola kaydır ya da üstteki numaralara bas. Klavyedeki her tuş, ekranda gördüğün tablo sayısı kadar parçaya bölünür. Her parça, aynı konumdaki tablonun ipucunu gösterir. Silik tuş, kalan tabloların hiçbirinde yoktur.</p>
+  <p style="margin:4px 0 12px"><b>Çoklu oyunlar:</b> Yazdığın her tahmin bütün tahtalara gider. Hak sayısı tahta sayısından 5 fazladır: Dörtlüde 9, On Altılıda 21.</p>
+  <p>Tahtalar arasında aşağı yukarı kaydır. Bir tahtaya dokununca tek başına açılır, oklarla ya da parmağınla ötekilere geçersin.</p>
+  <p>Klavye, çerçevesi parlak olan tahtaların ipucunu gösterir: tuşun sol parçası soldakinin, sağ parçası sağdakinin. Tek tahta açıkken tuşlar yalnızca onu gösterir. Silik tuş, kalan tahtaların hiçbirinde yoktur.</p>
   <p style="margin:0">Gizli kelimeler herkesin bildiği kelimelerden seçilir, ekli kelimeler (evler, geldi) çıkmaz. Tahminde ekli kelimeleri yazabilirsin.</p>
 </dialog>
 <dialog id="dstat" aria-labelledby="hs">
@@ -201,7 +218,7 @@ const valid = new Set([...secret, ...cut(REST)]);
 
 /* Modlar: hepsi aynı motoru kullanır. Hak sayısı her modda tablo sayısı + 5. */
 const MODES = {};
-for (const [n, name] of [[1, 'Klasik'], [2, "2'li"], [4, "4'lü"], [6, "6'lı"], [8, "8'li"], [12, "12'li"], [16, "16'lı"]])
+for (const [n, name] of [[1, 'Klasik'], [2, 'İkili'], [4, 'Dörtlü'], [6, 'Altılı'], [8, 'Sekizli'], [12, 'On İkili'], [16, 'On Altılı']])
   MODES[n] = {name, boards: n, tries: n + 5};
 
 const $ = id => document.getElementById(id);
@@ -256,56 +273,81 @@ function tileHTML(c, st, answer) {
   return up(c) + (n > 1 ? `<sup>${n}</sup>` : '');
 }
 /* ---- yerleşim ----
-   Tablolar bir ekrana okunur boyda sığıyorsa hepsi birden, sığmıyorsa sayfa sayfa gösterilir.
-   L: c sütun, v satır tablo bir sayfada; pages sayfa sayısı; w, h kare; gx, gy kare aralığı. */
-let L = {c: 1, v: 1, pages: 1}, page = 0, wide = 0;
-const STRIP = 38;   // numara şeridinin kapladığı yükseklik
+   Çoklu modda iki görünüm var: bütün tahtaların aşağı kaydığı ızgara (focus = -1) ve tek tahta (focus = tahta numarası).
+   L: c ızgaradaki sütun sayısı; w, h kare; gx, gy kare aralığı. line: ızgarada ekranın çoğunu kaplayan tahta sırası. */
+let L = {c: 1}, focus = -1, line = 0;
 const px = x => { const q = window.devicePixelRatio || 1; return Math.floor(x * q) / q; };
 function fit(n, rows, W, H) {
-  if (n === 1) {
-    const t = px(Math.min(58, (W - 68) / 5, (H - 35) / rows));
-    return {c: 1, v: 1, pages: 1, w: t, h: t, gx: 7, gy: 7, bx: 0, by: 0};
+  if (n === 1) { const t = px(Math.min(58, (W - 68) / 5, (H - 35) / rows)); return {c: 1, w: t, h: t, gx: 7, gy: 7}; }
+  if (focus >= 0) {
+    const room = (H - 66 - 4) / rows, g = room < 22 ? 3 : 4, h = Math.max(13, Math.min(46, room - g));
+    const w = Math.min(h < 22 ? h * 1.5 : h, (W - 150) / 5 - g);
+    return {c: 1, w: px(w), h: px(Math.min(h, w)), gx: g, gy: g};
   }
-  let best = null;
-  for (const c of [2, 3, 4]) for (let v = 1; c * v <= Math.min(n, 8); v++) {   // 8'den fazla parça tuşta okunmaz
-    if (n % (c * v)) continue;
-    const pages = n / (c * v), bx = c > 2 ? 24 : 18, by = 22;
-    const room = (H - (pages > 1 ? STRIP : 0) - (v - 1) * by) / v;
-    const gy = Math.max(4, Math.min(11, Math.round(room / rows * .24))), gx = room / rows < 32 ? 3 : 4;   // satır arası, harf arasından belirgin geniş
-    let w = Math.min(46, ((W - 24 - (c - 1) * bx) / c - 4 * gx) / 5), h = Math.min(w, (room - (rows - 1) * gy) / rows);
-    const good = w >= 22 && h >= (n === 4 ? 18 : 20);
-    const spare = v === 1 && (c === 2 || w >= 22);   // hiçbiri sığmazsa: tek sıra tablo, gerekirse sayfa aşağı kayar
-    if (spare) h = Math.max(14, h);
-    w = Math.min(w, h * 1.5);
-    const rank = good ? 1e6 + c * v * 1e4 + w * h : spare ? c : -1;   // önce çok tablo, sonra büyük kare
-    if (!best || rank > best.rank) best = {rank, c, v, pages, w: px(w), h: px(h), gx, gy, bx, by};
-  }
-  return best;
+  /* Telefonda iki sütun. Geniş pencerede kare küçülmeden sığıyorsa üç ya da dört. */
+  const tile = c => ((W - 40 - 8 * (c - 1)) / c - 20 - 12) / 5;
+  const c = [4, 3].find(c => n % c === 0 && tile(c) >= 26) || 2, t = px(Math.min(34, tile(c)));
+  return {c, w: t, h: t, gx: 3, gy: 3};
 }
-const rowsOf = g => MODES[g.mode].tries + (g.over && !isWon(g) && g.mode > 1 ? 1 : 0);   // kayıpta cevap satırına yer aç
 function layout() {
   const g = G(), mid = $('mid');
   if (!g || !mid.clientHeight) return false;
-  $('game').classList.toggle('tight', g.mode > 2);   // çok tabloda klavye biraz kısalır, tablolara yer kalır
-  const old = JSON.stringify(L);
-  L = fit(g.answers.length, rowsOf(g), mid.clientWidth, mid.clientHeight);
-  const m = Math.min(L.w, L.h), set = {c: L.c, k: L.c * L.v, w: L.w + 'px', h: L.h + 'px', gx: L.gx + 'px', gy: L.gy + 'px', bx: L.bx + 'px', by: L.by + 'px',
-    rad: Math.round(m * .21) + 'px', bw: m > 40 ? '2px' : '1.5px', fs: px(Math.min(L.h * .72, L.w * (g.mode === 1 ? .52 : .6))) + 'px',
+  $('game').classList.toggle('tight', g.mode > 1);
+  const old = JSON.stringify(L), solo = focus >= 0;
+  L = fit(g.answers.length, MODES[g.mode].tries + (solo && g.over && solvedAt(g, focus) < 0 ? 1 : 0), mid.clientWidth, mid.clientHeight);
+  const m = Math.min(L.w, L.h), set = {c: L.c, w: L.w + 'px', h: L.h + 'px', gx: L.gx + 'px', gy: L.gy + 'px',
+    rad: Math.round(m * .22) + 'px', bw: m > 40 ? '2px' : '1.6px', fs: px(Math.min(L.h * .72, L.w * (g.mode === 1 ? .52 : .6))) + 'px',
     ss: Math.max(8, Math.min(14, m * (g.mode === 1 ? .24 : .32))) + 'px', flip: g.mode === 1 ? '.46s' : '.3s'};
   for (const k in set) mid.style.setProperty('--' + k, set[k]);
-  $('kb').style.setProperty('--c', L.c);
-  mid.className = g.mode === 1 ? 'one' : 'multi';
-  $('strip').hidden = L.pages < 2;
-  $('field').classList.toggle('pages', L.pages > 1);
-  wide = $('field').clientWidth;
+  mid.className = g.mode === 1 ? 'one' : solo ? 'multi focus' : 'multi';
+  for (const id of ['fbar', 'prev', 'next', 'dots']) $(id).hidden = !solo;
   return JSON.stringify(L) !== old;
 }
-/* Ekrandaki tabloların numaraları */
-const onPage = () => { const k = L.c * L.v; return [...Array(k).keys()].map(i => page * k + i); };
-function goTo(p, soft) {
-  p = Math.max(0, Math.min(L.pages - 1, p));
-  $('field').scrollTo({left: p * $('field').clientWidth, behavior: soft && !calm ? 'smooth' : 'instant'});
+/* Klavyenin ipucunu gösterdiği tahtalar */
+const onPage = () => focus >= 0 ? [focus] : G().answers.map((a, b) => b).filter(b => allFit() || Math.floor(b / L.c) === line);
+/* Bütün tahtalar kaydırmadan sığıyor mu (en çok 8 parça, tuşta fazlası okunmaz) */
+const allFit = () => G().answers.length <= 8 && $('field').scrollHeight <= $('field').clientHeight + 1;
+const cards = () => [...$('field').querySelectorAll('.card')];
+const lines = () => Math.ceil(G().answers.length / L.c);
+/* Izgarada ekranın en çok yerini kaplayan sıra */
+function findLine() {
+  if (focus >= 0 || G().mode === 1) return;
+  const f = $('field').getBoundingClientRect(), cs = cards();
+  const seen = [...Array(lines()).keys()].map(l => { const r = cs[l * L.c].getBoundingClientRect(); return Math.min(r.bottom, f.bottom) - Math.max(r.top, f.top); });
+  /* Birden fazla sıra eşit görünüyorsa kaydırma ne kadar ilerlediyse o kadar sonrakini seç. */
+  const most = Math.max(...seen), tie = seen.map((x, l) => l).filter(l => seen[l] > most - 2), el = $('field');
+  return tie[Math.round((tie.length - 1) * Math.min(1, el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)))];
 }
+function setLine(l) {
+  line = l;
+  cards().forEach((c, b) => c.classList.toggle('live', !allFit() && Math.floor(b / L.c) === l));
+}
+function moveBy(d, soft) { if (Math.abs(d) > .5) $('field').scrollBy({top: d, behavior: soft && !calm ? 'smooth' : 'instant'}); }
+/* Bir sırayı ekrana getirir. Sıra ekrandan uzunsa sıradaki tahmin satırı görünür. */
+function goLine(l, soft) {
+  l = Math.max(0, Math.min(lines() - 1, l));
+  const f = $('field').getBoundingClientRect(), bs = [...Array(L.c).keys()].map(i => l * L.c + i), g = G(), b = bs.find(b => solvedAt(g, b) < 0) ?? bs[0];
+  const c = cards()[b].getBoundingClientRect(), t = [...boardEls()[b].children].slice(0, (g.guesses.length + 1) * N).pop().getBoundingClientRect();
+  moveBy(Math.max(c.top - f.top, t.bottom + 12 - f.bottom), soft);
+}
+/* Yazarken sıradaki satır ekran dışındaysa oraya kayar. */
+function follow() {
+  const g = G(), b = g.mode > 1 && focus < 0 && !g.over ? onPage().find(b => solvedAt(g, b) < 0) : undefined;
+  if (b === undefined) return;
+  const f = $('field').getBoundingClientRect(), t = rowTiles(b, g.guesses.length)[0].getBoundingClientRect();
+  if (t.bottom > f.bottom - 4) moveBy(t.bottom + 12 - f.bottom, true);
+  else if (t.top < f.top + 4) moveBy(t.top - 30 - f.top, true);
+}
+/* Tek tahta görünümüne girer (b >= 0) ya da ızgaraya döner (-1). */
+function setFocus(b) {
+  if (busy) { run++; busy = false; queue = []; }   // süren animasyonu bırak, sonucu kayıtlı
+  const from = focus;
+  focus = b;
+  drawBoard();
+  if (b < 0) { goLine(Math.floor(from / L.c)); setLine(Math.floor(from / L.c)); }
+  drawKeys();
+}
+const step = d => { const n = G().answers.length; setFocus((focus + d + n) % n); };
 
 /* Bütün hak satırları baştan çizilir, tablo oyun boyunca aynı boyda kalır. */
 function boardHTML(g, b) {
@@ -319,36 +361,34 @@ function boardHTML(g, b) {
   if (g.over && at < 0 && g.mode > 1) h += [...a].map(c => `<div class="t miss">${up(c)}</div>`).join('');
   return h;
 }
+const EXPAND = '<svg width="12" height="12" viewBox="0 0 24 24" stroke-width="2.6"><path d="M13.500 10.500L20.500 3.500M14.500 3.500h6v6M10.500 13.500L3.500 20.500M3.500 14.500v6h6"/></svg>';
 function drawBoard() {
-  const g = G();
+  const g = G(), top = $('field').scrollTop;
   layout();
-  const k = L.c * L.v;
-  $('field').innerHTML = [...Array(L.pages).keys()].map(p => '<div class="page">' + g.answers.slice(p * k, p * k + k).map((a, i) =>
-    `<div class="board" role="img" aria-label="${g.mode > 1 ? p * k + i + 1 + '. tablo' : 'Tahmin tablosu'}">${boardHTML(g, p * k + i)}</div>`).join('') + '</div>').join('');
-  page = Math.min(page, L.pages - 1);
-  goTo(page);
+  const board = (a, b) => `<div class="board" role="img" aria-label="${g.mode > 1 ? b + 1 + '. tahta' : 'Tahmin tablosu'}">${boardHTML(g, b)}</div>`;
+  $('field').innerHTML = g.mode === 1 ? board(g.answers[0], 0) : '<div class="grid">' + g.answers.map((a, b) =>
+    `<section class="card" data-b="${b}"><header><button aria-label="${b + 1}. tahtayı büyüt">${EXPAND}</button><b>#${b + 1}</b></header>${board(a, b)}</section>`).join('') + '</div>';
+  $('field').scrollTop = focus < 0 ? top : 0;
   mark();
   drawCur();
 }
-/* Başlık, numara şeridi, sıradaki satır ve çözülen tablolar */
+/* Başlık, sıradaki satır, çözülen tahtalar ve tek tahta görünümünün çubukları */
 function mark() {
-  const g = G(), m = MODES[g.mode], k = L.c * L.v, now = g.guesses.length;
+  const g = G(), m = MODES[g.mode], now = g.guesses.length, n = g.answers.length;
   $('mname').textContent = m.name;
-  $('msub').textContent = g.mode === 1 ? 'SINIRSIZ' : `TAHMİN ${Math.min(now + (g.over ? 0 : 1), m.tries)}/${m.tries}`;
-  if (g.mode > 1) boardEls().forEach((el, b) => {
-    const open = !g.over && solvedAt(g, b) < 0;
-    el.classList.toggle('done', !g.over && !open);
+  $('msub').textContent = g.mode === 1 ? 'SINIRSIZ' : `${solvedCount(g)}/${n} ÇÖZÜLDÜ`;
+  if (g.mode === 1) return;
+  cards().forEach((el, b) => {
+    const won = solvedAt(g, b) >= 0;
+    el.classList.toggle('won', won); el.classList.toggle('lost', g.over && !won); el.classList.toggle('dim', !g.over);
+    el.classList.toggle('sel', b === focus);
     el.querySelectorAll('.now').forEach(t => t.classList.remove('now'));
-    if (open) rowTiles(b, now).forEach(t => t.classList.add('now'));
+    if (!won && !g.over) rowTiles(b, now).forEach(t => t.classList.add('now'));
   });
-  /* Çok kısa ekranda sayfa aşağı kayar, sıradaki satır görünür kalsın. */
-  if (g.mode > 1) for (const el of $('field').children) if (el.scrollHeight > el.clientHeight + 1)
-    el.scrollTop = g.over ? el.scrollHeight : Math.max(0, (now + 2) * (L.h + L.gy) - el.clientHeight);
-  if (L.pages < 2) return;
-  $('strip').innerHTML = [...Array(L.pages).keys()].map(p => {
-    const bs = g.answers.slice(p * k, p * k + k).map((a, i) => p * k + i), left = bs.filter(b => solvedAt(g, b) < 0).length;
-    return `<button data-p="${p}" class="${p === page ? 'cur' : ''}" aria-label="${bs[0] + 1}-${bs[k - 1] + 1}. tablolara git, ${left ? left + (g.over ? ' tanesi bilinemedi' : ' tanesi açık') : 'hepsi bilindi'}"><span>${bs.map(b => `<i class="${solvedAt(g, b) >= 0 ? 'ok' : g.over ? 'miss' : ''}">${b + 1}</i>`).join('')}</span></button>`;
-  }).join('');
+  setLine(line = Math.min(line, lines() - 1));
+  if (focus < 0) return;
+  $('fname').textContent = `Tahta ${focus + 1}/${n}`;
+  $('dots').innerHTML = g.answers.map((a, b) => `<i class="${solvedAt(g, b) >= 0 ? 'ok' : g.over ? 'miss' : ''}${b === focus ? ' cur' : ''}"></i>`).join('');
 }
 const boardEls = () => [...document.querySelectorAll('#field .board')];
 const rowTiles = (b, r) => [...boardEls()[b].children].slice(r * N, r * N + N);
@@ -390,7 +430,7 @@ function drawKeys() {
     const st = seen.map(b => open.includes(b) ? all[b][c] || '' : 'off');
     const split = !dead && seen.some(b => open.includes(b)) && st.some(x => x);
     k.className = 'k' + (dead ? ' off' : split ? ' cut' : '');
-    k.innerHTML = (split ? `<div class="seg" aria-hidden="true">${st.map(x => `<i class="${x}"></i>`).join('')}</div>` : '') + `<span>${up(c)}</span>`;
+    k.innerHTML = (split ? `<div class="seg" style="--c:${Math.min(L.c, st.length)}" aria-hidden="true">${st.map(x => `<i class="${x}"></i>`).join('')}</div>` : '') + `<span>${up(c)}</span>`;
     const say = seen.filter(b => open.includes(b) && all[b][c]).map(b => `${b + 1}. tabloda ${SAY[all[b][c]]}`).join(', ');
     k.setAttribute('aria-label', up(c) + (dead ? ', kalan tablolarda yok' : say ? ', ' + say : ''));
   }
@@ -416,10 +456,16 @@ function show(id) {
   $('home').hidden = id !== 'home'; $('game').hidden = id !== 'game';
   run++; busy = false; queue = []; cur = '';   // süren animasyon varsa bırak, sonucu zaten kayıtlı
   if (id === 'home') return drawHome();
-  const g = G(), k0 = openBoards(g)[0] || 0;
-  drawEnd(); layout();
-  page = g.over ? 0 : Math.floor(k0 / (L.c * L.v));   // yarım oyun, açık tablosu olan ilk sayfadan sürer
-  drawBoard(); drawKeys();
+  const g = G();
+  focus = -1; line = 0;
+  drawEnd(); drawBoard();
+  $('field').scrollTop = 0;
+  if (g.mode > 1) {   // yarım oyun, açık tahtası olan ilk sıradan sürer
+    line = g.over ? 0 : Math.floor((openBoards(g)[0] || 0) / L.c);
+    if (line || g.guesses.length) goLine(line);
+    setLine(line);
+  }
+  drawKeys();
 }
 let tt;
 function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1500); }
@@ -435,7 +481,7 @@ async function submit() {
   if (!valid.has(cur)) { toast('Kelime listesinde yok'); return shake(); }
   if (g.guesses.includes(cur)) { toast('Bunu zaten denedin'); return shake(); }
   busy = true;
-  const me = ++run, word = cur, row = g.guesses.length, seen = onPage();
+  const me = ++run, word = cur, row = g.guesses.length, f = $('field').getBoundingClientRect();
   const jobs = openBoards(g).map(b => ({b, s: score(word, g.answers[b]), ts: rowTiles(b, row)}));
   g.guesses.push(word); cur = '';
   const won = isWon(g);
@@ -449,13 +495,13 @@ async function submit() {
   const fresh = jobs.filter(j => word === g.answers[j.b]);
   $('live').textContent = !multi
     ? [...word].map((c, i) => `${up(c)} ${({ok: 'doğru', near: 'yeri yanlış', off: 'yok'})[jobs[0].s[i]]}`).join(', ')
-    : fresh.length ? `${fresh.map(j => j.b + 1).join(', ')}. tablo bilindi` : `${up(word)} yazıldı`;
-  /* Ekrandaki tablolar harf harf döner, öbür sayfalardakiler sessizce dolar. */
+    : fresh.length ? `${fresh.map(j => j.b + 1).join(', ')}. tahta bilindi` : `${up(word)} yazıldı`;
+  /* Ekranda görünen tahtalar harf harf döner, görünmeyenler sessizce dolar. */
   const paint = (j, i, extra) => { j.ts[i].className = 't ' + j.s[i] + extra; j.ts[i].innerHTML = tileHTML([...word][i], j.s[i], g.answers[j.b]); };
-  const near = jobs.filter(j => seen.includes(j.b)), step = calm ? 0 : multi ? 90 : 170, half = calm ? 0 : multi ? 150 : 230;
+  const near = jobs.filter(j => { const r = j.ts[0].getBoundingClientRect(); return r.height && r.bottom > f.top && r.top < f.bottom; }), gap = calm ? 0 : multi ? 90 : 170, half = calm ? 0 : multi ? 150 : 230;
   for (const j of jobs) if (!near.includes(j)) j.ts.forEach((t, i) => paint(j, i, ''));
   await Promise.all([...word].map(async (c, i) => {
-    await wait(i * step);
+    await wait(i * gap);
     for (const j of near) j.ts[i].classList.add('flip');
     await wait(half);
     for (const j of near) paint(j, i, ' flip');
@@ -473,15 +519,23 @@ async function submit() {
   busy = false;
   if (g.over) {
     drawEnd();
-    if (multi) { layout(); if (!won) page = Math.floor(openBoards(g)[0] / (L.c * L.v)); drawBoard(); }   // kayıpta bilinemeyen ilk tabloyu göster
+    if (multi) {   // kayıpta bilinemeyen ilk tahtanın cevabını göster
+      const b = won ? -1 : openBoards(g)[0];
+      if (!won) focus = -1;
+      drawBoard();
+      if (!won) {
+        const c = cards()[b].getBoundingClientRect();
+        moveBy(c.bottom + 4 - f.bottom, true);
+      }
+    }
     return;
   }
   if (stale) refit();
-  /* Ekrandaki tablolar bittiyse açık tablosu olan sıradaki sayfaya geç. */
-  if (L.pages > 1 && onPage().every(b => solvedAt(g, b) >= 0)) {
-    const k = L.c * L.v, next = [...Array(L.pages).keys()].map(i => (page + 1 + i) % L.pages).find(p => openBoards(g).some(b => Math.floor(b / k) === p));
-    goTo(next, true);
-  }
+  /* Bakılan tahtalar bittiyse sıradaki açık tahtaya geç. */
+  if (multi && onPage().every(b => solvedAt(g, b) >= 0)) {
+    const open = openBoards(g), last = onPage().pop(), b = open.find(b => b > last) ?? open[0];
+    if (focus >= 0) setFocus(b); else goLine(Math.floor(b / L.c), true);
+  } else follow();
   while (queue.length && !busy) press(queue.shift());
 }
 function press(k) {
@@ -490,30 +544,36 @@ function press(k) {
   if (k === 'enter') return submit();
   if (k === 'back') cur = [...cur].slice(0, -1).join('');
   else if ([...cur].length < N) cur += k;
-  drawCur();
+  drawCur(); follow();
 }
 
 /* Türkçe Q dizilimi (Türkçede olmayan Q, W, X yok) */
 const ROWS = [[...'ertyuıopğü'], [...'asdfghjklşi'], ['enter', ...'zcvbnmöç', 'back']];
+const ENTER = '<svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2.2"><path d="M20 5v7a2 2 0 0 1-2 2H5M9.500 9.500L5 14l4.500 4.500"/></svg>';
 const DEL = '<svg width="24" height="24" viewBox="0 0 24 24" stroke-width="2"><path d="M8.500 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-11L2.500 12zM11.500 9.500l5 5M16.500 9.500l-5 5"/></svg>';
 $('kb').innerHTML = ROWS.map(r => '<div class="kr">' + r.map(k =>
-  k === 'enter' ? '<button class="k wide" data-k="enter">GİR</button>' :
+  k === 'enter' ? `<button class="k wide" data-k="enter" aria-label="Tahmini gönder">${ENTER}</button>` :
   k === 'back' ? `<button class="k wide" data-k="back" aria-label="Sil">${DEL}</button>` :
   `<button class="k" data-k="${k}"><span>${up(k)}</span></button>`).join('') + '</div>').join('');
-let held = false;   // dokunuşun ardından gelen click aynı harfi ikinci kez yazmasın
+let held = false, release;   // dokunuşun ardından gelen click aynı harfi ikinci kez yazmasın
 $('kb').addEventListener('pointerdown', e => {
   const k = e.target.closest('.k'); if (!k) return;
-  e.preventDefault(); held = true; press(k.dataset.k);
+  e.preventDefault(); clearTimeout(release); held = true; press(k.dataset.k);
 });
-for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(() => held = false, 400));
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { clearTimeout(release); release = setTimeout(() => held = false, 400); });
 $('kb').addEventListener('click', e => { const k = e.target.closest('.k'); if (k && !held) press(k.dataset.k); });
 /* Fareyle basılan tuş odağı kapmasın, yoksa klavyedeki Enter tahmini göndermez. */
-for (const id of ['kb', 'strip']) $(id).addEventListener('mousedown', e => e.preventDefault());
+for (const id of ['kb', 'mid']) $(id).addEventListener('mousedown', e => e.preventDefault());
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $('game').hidden || document.querySelector('dialog[open]')) return;
   if (e.key === 'Enter') { if (e.repeat || e.target.closest?.('button')?.closest('.top,.end')) return; e.preventDefault(); press('enter'); }
   else if (e.key === 'Backspace') { e.preventDefault(); press('back'); }
-  else if (L.pages > 1 && /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); goTo(page + (e.key === 'ArrowRight' ? 1 : -1), true); }
+  else if (focus >= 0 && e.key === 'Escape') setFocus(-1);
+  else if (S.mode > 1 && /^Arrow/.test(e.key)) {
+    const d = /Right|Down/.test(e.key) ? 1 : -1;
+    e.preventDefault();
+    if (focus >= 0) step(d); else goLine(line + d, true);
+  }
   else { const c = low(e.key); if (ROWS.flat().includes(c) && c.length === 1) press(c); }
 });
 
@@ -552,32 +612,33 @@ function play(m) {
 $('play').onclick = () => play(1);
 $('modes').onclick = e => { const b = e.target.closest('[data-m]'); if (b) play(+b.dataset.m); };
 $('field').addEventListener('scroll', () => {
-  const W = $('field').clientWidth, p = Math.round($('field').scrollLeft / (W || 1));
-  if (W !== wide || p === page || p < 0 || p >= L.pages) return;   // genişlik değiştiyse önce refit() yerleştirir
-  page = p;
-  [...$('strip').children].forEach((b, i) => b.classList.toggle('cur', i === p));
-  drawKeys();
+  const l = findLine();
+  if (l === undefined || l === line) return;
+  setLine(l); drawKeys();
 }, {passive: true});
-$('strip').onclick = e => { const b = e.target.closest('[data-p]'); if (b) goTo(+b.dataset.p, true); };
-/* Fare tekerleği sayfa çevirir */
-let turned = 0;
-$('field').addEventListener('wheel', e => {
-  if (L.pages < 2 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-  const el = $('field').children[page];
-  if (el.scrollHeight > el.clientHeight + 1) return;
-  e.preventDefault();
-  if (e.timeStamp - turned < 450 || Math.abs(e.deltaY) < 8) return;
-  turned = e.timeStamp; goTo(page + Math.sign(e.deltaY), true);
-}, {passive: false});
+$('field').addEventListener('click', e => { const c = e.target.closest('.card'); if (c && focus < 0) setFocus(+c.dataset.b); });
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('shrink').onclick = $('fclose').onclick = () => setFocus(-1);
+/* Tek tahtada parmakla sağa sola geçiş */
+let touch = null;
+$('mid').addEventListener('touchstart', e => { touch = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, {passive: true});
+$('mid').addEventListener('touchend', e => {
+  if (!touch || focus < 0) return;
+  const x = e.changedTouches[0].clientX - touch[0], y = e.changedTouches[0].clientY - touch[1];
+  touch = null;
+  if (Math.abs(x) > 45 && Math.abs(x) > Math.abs(y) * 1.5) step(x < 0 ? 1 : -1);
+}, {passive: true});
 /* Pencere ya da ekran boyutu değişince yeniden yerleştir */
 function refit() {
   if ($('game').hidden || !G()) return;
   if (busy) { stale = true; return; }   // renkler açılırken bekle
   stale = false;
-  const first = page * L.c * L.v;
-  if (!layout()) return goTo(page);
-  page = Math.floor(first / (L.c * L.v));
-  drawBoard(); drawKeys();
+  const first = line * L.c;
+  if (!layout()) return;
+  drawBoard();
+  if (S.mode > 1 && focus < 0) { line = Math.floor(first / L.c); goLine(line); setLine(line); }
+  drawKeys();
 }
 new ResizeObserver(refit).observe($('mid'));
 /* Pencere açılınca odak başlığa gitsin, kapat düğmesinde çerçeve belirmesin. */
